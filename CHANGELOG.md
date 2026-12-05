@@ -6,9 +6,12 @@ All notable changes to rowser are listed here. The format follows
 
 ## [Unreleased]
 
-Links replace the Wrapper: the Daemon keeps one `ssh` connection (a Link) to each Saved host and
-runs the Outpost there, so any program on the host opens URLs and OAuth callbacks come back with
-plain `ssh`, a detached process, or no SSH session at all.
+## [1.0.0-rc.3] - 2026-12-05
+
+The third release candidate for v1.0.0, and the first with Links. Links replace the Wrapper: the
+Daemon keeps one `ssh` connection (a Link) to each Saved host and runs the Outpost there, so any
+program on the host opens URLs and OAuth callbacks come back with plain `ssh`, a detached
+process, or no SSH session at all. Follow the steps under Changed to move from rc.1 or rc.2.
 ([#76](https://github.com/jhnhnsn/rowser/issues/76),
 [#84](https://github.com/jhnhnsn/rowser/issues/84))
 
