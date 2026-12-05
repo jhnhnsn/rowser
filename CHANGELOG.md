@@ -25,6 +25,14 @@ plain `ssh`, a detached process, or no SSH session at all.
 - For a host with its own desktop, use `rowser host add --no-default-browser <host>`, so rowser
   does not become its default browser.
 
+### Security
+
+- A release build ignores the hidden `ROWSER_TEST_*` environment variables, so a set variable can
+  no longer make the Daemon or `rowser host add` install a local file with no `SHA256SUMS` check.
+  It also refuses the hidden test flags (`--test-confirm`, `--confirm-timeout`, `--loopback`,
+  `--forward-timeout`, `--release-url`) and exits 2. Public flags such as `--local-build` still
+  work. ([#91](https://github.com/jhnhnsn/rowser/issues/91))
+
 ### Added
 
 - `rowser status` lists the Links: each Saved host's Host alias, Link state, since when, Outpost
