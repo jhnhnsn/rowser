@@ -71,6 +71,10 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- When the Outpost socket refuses the connection, `rowser open` and `rowser forward` try once
+  more after 600 ms. This covers the short time while another Outpost takes over the socket of
+  one that was killed. `ROWSER_SOCKET` and `rowser doctor` do not retry.
+  ([#87](https://github.com/jhnhnsn/rowser/issues/87))
 - `rowser host remove <host>` also stops the `ssh` master that `rowser host connect` started for
   that host, so no login stays open after the remove. When no master runs, the remove still
   succeeds. ([#86](https://github.com/jhnhnsn/rowser/issues/86))
