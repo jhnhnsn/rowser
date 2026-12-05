@@ -71,6 +71,9 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- The Outpost on a Saved host pings the Daemon every 15 s. When no answer comes in 45 s, it
+  treats the Link as dropped and exits, so a URL goes to another live Link at once, not into a
+  Link that hangs. ([#88](https://github.com/jhnhnsn/rowser/issues/88))
 - When the Outpost socket refuses the connection, `rowser open` and `rowser forward` try once
   more after 600 ms. This covers the short time while another Outpost takes over the socket of
   one that was killed. `ROWSER_SOCKET` and `rowser doctor` do not retry.
