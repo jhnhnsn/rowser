@@ -88,7 +88,9 @@ is invoked through a symlink named `xdg-open`, `sensible-browser` or `www-browse
   (see Helpers), with the default-browser part unless `--no-default-browser` is given (for a
   host with its own desktop). It then writes the `[[host]]` entry and asks a running Daemon to
   read the config file again.
-- `rowser host remove <host>`: removes the entry and closes its Link.
+- `rowser host remove <host>`: removes the entry, closes its Link, and stops the master
+  connection that `rowser host connect` started (`ssh -O exit` on rowser's own control path).
+  An error from `ssh -O exit`, for example when no master runs, does not stop the remove.
 - `rowser host list`: each Saved host, its Link state (connected, connecting, needs login,
   version mismatch), the time of its last connection and its Outpost version.
 - `rowser host connect <host>`: logs in to the host in the user's terminal, where `ssh` may ask
@@ -105,15 +107,21 @@ is invoked through a symlink named `xdg-open`, `sensible-browser` or `www-browse
   when `rowser host connect` started one.
 - A Link is always open while the Daemon runs: it connects when the Daemon starts and when a
   host is added. When it drops, the Daemon connects again with backoff (1 s, doubling, at most
-  60 s), and at once after the Local machine wakes or its network changes.
+  60 s), and at once after the Local machine wakes or its network changes. Every 5 s the Daemon
+  checks for a wake (the wall clock moved much more than the monotonic clock) and for a network
+  change (the set of local addresses changed). On either, it connects each Link that is not
+  connected at once, and a Link in needs login or version mismatch gets one new try.
 - A failed login (`BatchMode` cannot authenticate) puts the Link in the **needs login** state:
   the Daemon stops retrying that host and shows one notification. `rowser host connect <host>`
   ends it.
 - A major version mismatch with the Outpost puts the Link in the **version mismatch** state. With
-  `auto_update = true`, the Daemon runs the remote install for that host (keeping how it was
-  added, with or without the default-browser part), shows one notification "updated rowser on
-  <host> to <version>", and connects again. With `auto_update = false` it shows one
-  notification and waits for `rowser remote install <host>`.
+  `auto_update = true` and a local version newer than the Outpost's, the Daemon runs the remote
+  install for that host (keeping how it was added, with or without the default-browser part),
+  shows one notification "updated rowser on <host> to <version>", and connects again. With
+  `auto_update = false`, or when the Outpost's version is newer (another Local machine with a
+  newer rowser installed it), it shows one notification and waits for
+  `rowser remote install <host>` or an update of the local rowser. So two Local machines with
+  different major versions never install over each other.
 - Notifications about Links: only needs login, version mismatch and updated. A drop or a
   reconnect shows none.
 - *v1.0 Links*: the Wrapper is removed. For one release `rowser ssh …` prints
@@ -135,10 +143,15 @@ is invoked through a symlink named `xdg-open`, `sensible-browser` or `www-browse
   forwards (see Callback forwarding).
 - When its Link drops it closes its streams, ends its Callback forwards and exits; its socket
   goes away with it.
+- It sends a ping to the Daemon every 15 s and treats the Link as dropped when no Pong comes in
+  45 s (the same values as the Link's `ServerAliveInterval` and `ServerAliveCountMax`). So the
+  Outpost of a Local machine that sleeps exits, and Open requests go to the other Link.
 
 ### Shim (remote) — `rowser open <url>`, `rowser <url>` (and the symlinks)
 
 - Connects to `ROWSER_SOCKET` if set, else to the Outpost socket `/tmp/rowser-<uid>/outpost.sock`.
+  When the Outpost socket refuses the connection (`ECONNREFUSED`, for example in the short time
+  before another Outpost repairs the socket of a killed one), it tries once more after 600 ms.
 - No working socket: prints `rowser: no Link to your Local machine; open this URL manually: <url>`
   and, on a second line, `On your Local machine, run "rowser host add <host>", or check "rowser host list".`
   to stderr, and exits 1. When there is no working socket but the Shim runs in a graphical
@@ -189,7 +202,9 @@ is invoked through a symlink named `xdg-open`, `sensible-browser` or `www-browse
     resolve to rowser, and checks each part of Default browser on a Remote host.
   - On the Local machine: checks the config file, Targets (of Routes and `[default]`) that name
     a missing browser or profile, that the Daemon answers on the control socket, each Saved
-    host's Link state, and that `ssh -o BatchMode=yes <host> true` succeeds for each Saved host.
+    host's Link state, and that `ssh -o BatchMode=yes -o ControlMaster=no
+    -o ControlPath=<runtime dir>/cm-%C <host> true` succeeds for each Saved host (the Link's own
+    options, so a master from `rowser host connect` counts).
 - rowser never changes files outside the user's home directory (and its own sockets in
   `/tmp/rowser-<uid>/` and in its runtime directory, and its service file, which follows
   `XDG_CONFIG_HOME`).
@@ -280,7 +295,12 @@ for login shells:
   desktop's apps keep the host's own browser and the user sets `BROWSER=rowser` only where they
   want it (for example in SSH sessions). Without it, an always-open Link would send the host's
   desktop URLs to the Local machine, and the real `xdg-open` fallback could reach
-  `rowser.desktop` again.
+  `rowser.desktop` again. An install with `--no-default-browser` on a host that has the
+  default-browser part from an earlier install removes it: the `~/.local/bin` browser symlinks
+  that resolve to rowser, `rowser.desktop`, its `x-scheme-handler` defaults, and
+  `environment.d/rowser.conf` only when it has rowser's mark. It then writes the marker.
+  `rowser host add --no-default-browser` on a host that already has this version does the same,
+  with no new binary.
 
 ## Protocol
 
@@ -345,6 +365,11 @@ tracing-subscriber (features `env-filter`, `fmt`, `ansi`, `std`), sha2. *v1.0*: 
    Shim call with no interactive session, and a full OAuth-style callback.
 
 macOS CI runs levels 1 and 2.
+
+The test hooks (the hidden `ROWSER_TEST_*` environment variables and the hidden test flags) work
+only in debug builds, which `cargo test` uses. A release build ignores the `ROWSER_TEST_*`
+variables and refuses the hidden test flags, so no environment variable or flag can make a
+release build skip the `SHA256SUMS` check or change what it reports.
 
 ## Distribution
 
