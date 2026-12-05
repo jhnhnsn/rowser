@@ -231,13 +231,9 @@ fn status_link_lines(links: &[StatusLink]) -> Vec<String> {
             .unwrap_or("-")
             .to_string()
     };
-    let host_w = links.iter().map(|l| l.host.len()).max().unwrap_or(0);
-    let state_w = links
-        .iter()
-        .map(|l| l.state.label().len())
-        .max()
-        .unwrap_or(0);
-    let outpost_w = links.iter().map(|l| outpost(l).len()).max().unwrap_or(0);
+    let host_w = width(links.iter().map(|l| l.host.len()));
+    let state_w = width(links.iter().map(|l| l.state.label().len()));
+    let outpost_w = width(links.iter().map(|l| outpost(l).len()));
     links
         .iter()
         .map(|l| {
@@ -251,6 +247,11 @@ fn status_link_lines(links: &[StatusLink]) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// The width of a padded column: the length of its widest value, 0 if empty.
+pub(crate) fn width(lens: impl Iterator<Item = usize>) -> usize {
+    lens.max().unwrap_or(0)
 }
 
 /// An age as `42s`, `3m 05s` or `1h 02m`.

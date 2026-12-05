@@ -297,23 +297,21 @@ fn ensure_rowser(
 }
 
 /// One `rowser host list` line for each Saved host in `hosts`:
-/// `g14  connected  since <time>  last connected <time>  outpost 1.0.0`,
+/// `g14   connected     since <time>  last connected <time>  outpost 1.0.0`,
 /// with the Outpost's rowser version. The alias, state and last connected
 /// columns are padded to the widest value, as in `rowser status`.
 fn list_lines(hosts: &[&str], links: &Result<Vec<LinkInfo>, RequestError>) -> Vec<String> {
-    let last = |l: &LinkInfo| l.last_connected.map_or("never".into(), control::local_time);
-    let host_w = hosts.iter().map(|h| h.len()).max().unwrap_or(0);
-    let shown: &[LinkInfo] = links.as_deref().unwrap_or(&[]);
-    let shown: Vec<&LinkInfo> = shown
+    let last_connected =
+        |l: &LinkInfo| l.last_connected.map_or("never".into(), control::local_time);
+    let host_w = control::width(hosts.iter().map(|h| h.len()));
+    let shown: Vec<&LinkInfo> = links
+        .as_deref()
+        .unwrap_or(&[])
         .iter()
         .filter(|l| hosts.contains(&l.host.as_str()))
         .collect();
-    let state_w = shown
-        .iter()
-        .map(|l| l.state.label().len())
-        .max()
-        .unwrap_or(0);
-    let last_w = shown.iter().map(|l| last(l).len()).max().unwrap_or(0);
+    let state_w = control::width(shown.iter().map(|l| l.state.label().len()));
+    let last_w = control::width(shown.iter().map(|l| last_connected(l).len()));
     hosts
         .iter()
         .map(|h| {
@@ -323,7 +321,7 @@ fn list_lines(hosts: &[&str], links: &Result<Vec<LinkInfo>, RequestError>) -> Ve
                         "{:<state_w$}  since {}  last connected {:<last_w$}  outpost {}",
                         l.state.label(),
                         control::local_time(l.since),
-                        last(l),
+                        last_connected(l),
                         l.outpost_rowser_version.as_deref().unwrap_or("-"),
                     ),
                     None => "not loaded (run rowser reload)".into(),

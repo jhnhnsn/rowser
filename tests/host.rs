@@ -405,7 +405,8 @@ fn remove_and_list_work_without_a_daemon() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     let list = text(&out.stdout);
     assert!(list.contains("g14") && list.contains("pi"), "{list}");
-    assert!(list.contains("daemon not running"), "{list}");
+    assert!(list.contains("g14  daemon not running"), "{list}");
+    assert!(list.contains("pi   daemon not running"), "{list}");
 
     let out = w.host(&["remove", "g14"], None);
     assert!(out.status.success(), "{}", text(&out.stderr));
