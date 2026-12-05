@@ -71,6 +71,10 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- After the Local machine wakes from sleep or its network addresses change, the Daemon
+  reconnects its Links at once instead of at the end of the backoff wait. A Link that needs a
+  login or has a version mismatch gets one new try. This shows no extra notification.
+  ([#92](https://github.com/jhnhnsn/rowser/issues/92))
 - The spec and the design records now describe the Wrapper (`rowser ssh`), its sockets and the
   Keeper as removed, and say that v1.0 Links uses protocol 2.0.
   ([#93](https://github.com/jhnhnsn/rowser/issues/93))
