@@ -167,8 +167,13 @@ one value.
   end, so a 1.x Shim gets the mismatch error from the Daemon. `outpost_dir()` is
   `/tmp/rowser-<uid>`, or the hidden test hook `ROWSER_TEST_OUTPOST_DIR` (a release build
   ignores it).
-- `daemon/link`: `Backoff` (1 s, doubles, 60 s maximum; reset after a `Pong` on a control
-  stream), `LinkState` (`Connecting`, `Connected`, `NeedsLogin`, `VersionMismatch`). An ssh login failure before
+  Keepalive (#88): the Outpost opens one control stream to the Daemon and sends a `Ping` on
+  it every 15 s. When no `Pong` comes in 45 s, it treats the Link as dropped and exits as on
+  a clean exit, so the other Link takes the Outpost socket. The hidden test hook
+  `ROWSER_TEST_OUTPOST_PING_MS=<interval ms>,<timeout ms>` replaces both values (debug
+  builds only).
+- `daemon/link`: `Backoff` (1 s, doubles, 60 s maximum; reset after the Outpost's `Pong` to
+  the `Ping` the Daemon sends on its first control stream), `LinkState` (`Connecting`, `Connected`, `NeedsLogin`, `VersionMismatch`). An ssh login failure before
   the first connection (exit status 255 and `Permission denied (…)` on stderr, not from a
   `rowser __outpost:` line) sets `NeedsLogin`, shows one notice and stops retries.
   Requests from a Link carry the Host alias and share one rate limit for each Saved host.

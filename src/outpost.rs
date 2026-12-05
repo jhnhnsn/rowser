@@ -209,15 +209,18 @@ where
             }
         }
     };
+    let mut driver = driver;
     tokio::select! {
         _ = accept => {}
         _ = control => {}
-        _ = driver => {}
+        _ = &mut driver => {}
         _ = repairs => {}
         _ = keepalive(&opener, ping_timings()) => {
             tracing::warn!("no Pong from the Daemon; the Link is dropped");
         }
     }
+    // A dropped JoinHandle does not stop the task: stop it, so the streams close here.
+    driver.abort();
 }
 
 /// How often the Outpost sends a ping to the Daemon, and how long it waits

@@ -49,9 +49,14 @@ impl Local {
     /// Ubuntu) gives a background command /dev/null as stdin before its own
     /// redirections, so `<&0` there reads /dev/null and the Link ends at once.
     fn start_closable(outpost: &Path) -> Local {
+        Local::start_closable_with(outpost, "")
+    }
+
+    /// `start_closable` with `extra` (lines of sh) before the Outpost runs.
+    fn start_closable_with(outpost: &Path, extra: &str) -> Local {
         Local::start_with(
             outpost,
-            "{ cat <&3 & echo $! > {pid}; wait; } 3<&0 | \"$@\"",
+            &format!("{extra}{{ cat <&3 & echo $! > {{pid}}; wait; }} 3<&0 | \"$@\""),
         )
     }
 
@@ -252,13 +257,17 @@ async fn an_outpost_whose_daemon_stops_answering_exits_and_the_other_link_gets_t
     let older = Local::start(&remote.outpost());
     remote.wait_connected().await;
     let first = remote.ino().unwrap();
-    let newer = Local::start_with(
+    let newer = Local::start_closable_with(
         &remote.outpost(),
-        "export ROWSER_TEST_OUTPOST_PING_MS=100,600\n\
-         { cat <&3 & echo $! > {pid}; wait; } 3<&0 | \"$@\"",
+        "export ROWSER_TEST_OUTPOST_PING_MS=200,2000\n",
     );
     remote.wait_ino(|i| i.is_some() && i != Some(first)).await;
     remote.wait_connected().await;
+    let socket = remote.ino();
+
+    // A Daemon that answers keeps its Outpost past the Pong timeout.
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+    assert_eq!(remote.ino(), socket);
 
     /// Kills the stopped `cat` at the end, also when the test fails.
     struct KillOnDrop<'a>(&'a Local);
