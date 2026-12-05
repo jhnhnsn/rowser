@@ -204,7 +204,9 @@ of the same name is updated in place: `remote_path` (its decor stays) and `defau
 (a plain `add` means true, spec); other keys and comments stay, so the same `add` twice gives
 the same text. After an install it also sends `Reconnect`, so a Link that waits in version
 mismatch connects again. `remove` uses `config::remove_host`; a file header above the
-removed entry moves to the next table. Both then reload a running Daemon. `list` reads the file
+removed entry moves to the next table. Both then reload a running Daemon. `remove` then runs
+`ssh -O exit` on rowser's control path (`host::exit_args`) to stop a master that `connect`
+started; an error from it (no master, no `ssh`) does not stop the remove. `list` reads the file
 and the Daemon's `StatusReply.links` (`outpost <rowser version>`), or prints `daemon not
 running`, or `no Saved hosts` for an empty list. The reload note is `control::reload_note`,
 shared with `route`. `connect` runs `ssh -o

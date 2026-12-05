@@ -398,6 +398,25 @@ fn remove_stops_the_master_and_succeeds_when_ssh_o_exit_fails() {
     );
 }
 
+#[test]
+fn remove_succeeds_when_no_ssh_is_on_path() {
+    let w = World::new("hn");
+    w.write_config("[[host]]\nname = \"g14\"\nremote_path = \"/a\"\n");
+    let empty = w.dir.0.join("empty-bin");
+    std::fs::create_dir_all(&empty).unwrap();
+    let out = std::process::Command::new(ROWSER)
+        .args(["host", "remove", "g14"])
+        .env("PATH", &empty)
+        .env("HOME", &w.dir.0)
+        .env("XDG_CONFIG_HOME", w.dir.0.join("cfg"))
+        .env("ROWSER_RUNTIME_DIR", w.run_dir())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(rowser::config::parse(&w.config()).unwrap().hosts.is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn add_list_and_remove_with_a_running_daemon() {
     let w = World::new("hd");
