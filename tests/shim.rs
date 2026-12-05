@@ -5,6 +5,7 @@ use script::write_script;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use rowser::daemon::testing::{RecordingNotifier, RecordingOpener};
 use rowser::daemon::{bind_sockets, Daemon, DaemonConfig};
@@ -304,7 +305,7 @@ async fn open_tries_a_refused_outpost_socket_once_more_and_reaches_the_opener() 
     let link = d.link();
     let target = sock.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
         std::fs::rename(link, target).unwrap();
     });
     let mut env = env(None, Some(sock));
@@ -315,33 +316,32 @@ async fn open_tries_a_refused_outpost_socket_once_more_and_reaches_the_opener() 
     assert_eq!(String::from_utf8(env.stderr).unwrap(), "");
 }
 
-#[tokio::test]
+// On the paused clock the only time that passes is the retry wait, so
+// exactly 600 ms means exactly one retry, with no wall-clock bound.
+#[tokio::test(start_paused = true)]
 async fn open_with_a_dead_outpost_socket_gives_no_link_after_one_retry() {
     let t = TmpDir::new();
     let sock = dead_outpost_socket(&t);
     let mut env = env(None, Some(sock));
     let url = Url::parse("https://example.com/dead").unwrap();
-    let start = std::time::Instant::now();
+    let start = tokio::time::Instant::now();
     assert_eq!(run_open(&url, &mut env).await, ExitCode::FAILURE);
-    let took = start.elapsed();
-    assert!(took >= std::time::Duration::from_millis(600), "{took:?}");
-    assert!(took < std::time::Duration::from_millis(1100), "{took:?}");
+    assert_eq!(start.elapsed(), Duration::from_millis(600));
     assert_eq!(
         String::from_utf8(env.stderr).unwrap(),
         no_link("https://example.com/dead")
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_refused_rowser_socket_gets_no_retry() {
     let t = TmpDir::new();
     let sock = dead_outpost_socket(&t);
     let mut env = env(Some(sock), None);
     let url = Url::parse("https://example.com/over").unwrap();
-    let start = std::time::Instant::now();
+    let start = tokio::time::Instant::now();
     assert_eq!(run_open(&url, &mut env).await, ExitCode::FAILURE);
-    let took = start.elapsed();
-    assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+    assert_eq!(start.elapsed(), Duration::ZERO);
 }
 
 #[tokio::test]

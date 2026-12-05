@@ -30,13 +30,13 @@ impl std::error::Error for NoLink {}
 /// the 500 ms an Outpost can take to repair the socket of a killed one.
 const REFUSED_RETRY_WAIT: Duration = Duration::from_millis(600);
 
-/// Which socket the Shim connects to: the retry rule differs.
+/// The retry rule of a connection to the socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SocketKind {
-    /// `ROWSER_SOCKET`: no retry.
-    Override,
-    /// The Outpost socket: one retry after `ECONNREFUSED`.
-    Outpost,
+    /// No retry: `ROWSER_SOCKET`, and `rowser doctor`.
+    NoRetry,
+    /// One retry after `ECONNREFUSED`: the Shim's Outpost socket.
+    RetryRefused,
 }
 
 /// Connects to `path` and completes the handshake. `None`: no socket.
@@ -50,7 +50,8 @@ pub async fn find_socket(
     let stream = match UnixStream::connect(path).await {
         Ok(s) => s,
         Err(e)
-            if kind == SocketKind::Outpost && e.kind() == std::io::ErrorKind::ConnectionRefused =>
+            if kind == SocketKind::RetryRefused
+                && e.kind() == std::io::ErrorKind::ConnectionRefused =>
         {
             tokio::time::sleep(REFUSED_RETRY_WAIT).await;
             UnixStream::connect(path)

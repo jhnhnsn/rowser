@@ -108,9 +108,10 @@ pid matching. On non-Linux the `/proc` part yields nothing.
 
 Interface: `find_socket(path: Option<&Path>, kind: SocketKind) -> Result<Conn, NoLink>`:
 connects to the Shim's socket (`ROWSER_SOCKET`, else the Outpost socket) and completes the
-handshake. `SocketKind::Outpost` tries once more after 600 ms when the connection is refused;
-`SocketKind::Override` (`ROWSER_SOCKET`, and `rowser doctor`) does not. Hidden: the handshake
-probe and the retry. Tests use a temp directory and real Unix sockets.
+handshake. `SocketKind::RetryRefused` (the Shim's Outpost socket) tries once more after 600 ms
+when the connection is refused; `SocketKind::NoRetry` (`ROWSER_SOCKET`, and `rowser doctor`)
+does not. Hidden: the handshake probe and the retry. Tests use a temp directory, real Unix
+sockets and tokio's paused clock.
 
 ### `daemon` — the deepest module
 

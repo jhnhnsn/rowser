@@ -176,9 +176,9 @@ async fn request_forward<W: Write>(request: Msg, env: &mut ShimEnv<W>) -> Outcom
         },
     };
     let kind = if env.socket_override.is_some() {
-        SocketKind::Override
+        SocketKind::NoRetry
     } else {
-        SocketKind::Outpost
+        SocketKind::RetryRefused
     };
     let mut conn = match find_socket(socket.as_deref(), kind).await {
         Ok(conn) => conn,

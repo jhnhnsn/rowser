@@ -420,7 +420,7 @@ pub fn check_fallback(graphical: bool, path: Option<&OsStr>, self_exe: Option<&P
 pub async fn check_link(socket: Option<PathBuf>) -> Vec<Check> {
     const NAME: &str = "link";
     // The retry after ECONNREFUSED is the Shim's rule only (spec, Shim).
-    let mut conn = match find_socket(socket.as_deref(), SocketKind::Override).await {
+    let mut conn = match find_socket(socket.as_deref(), SocketKind::NoRetry).await {
         Ok(conn) => conn,
         Err(e) => {
             // A mismatch means a socket answers; its message names both
