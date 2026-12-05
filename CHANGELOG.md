@@ -71,6 +71,9 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- `rowser host remove <host>` also stops the `ssh` master that `rowser host connect` started for
+  that host, so no login stays open after the remove. When no master runs, the remove still
+  succeeds. ([#86](https://github.com/jhnhnsn/rowser/issues/86))
 - OAuth callbacks go through the Link: the Outpost on the Saved host dials the remote port for
   each browser connection. `rowser open` and `rowser forward` exit when the Daemon accepts the
   request and leave no process on the host. A forward also ends when the Link drops.
