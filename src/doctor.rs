@@ -633,12 +633,23 @@ pub fn check_link_state(host: &str, links: Option<&[LinkInfo]>) -> Check {
     Check::new(status, format!("host {host}"), detail)
 }
 
-/// `ssh -o BatchMode=yes <host> true` must succeed: the Link logs in the
-/// same way. `ssh` comes from `path`, with `-o ConnectTimeout=10` too; it
-/// fails with "no answer" when it runs longer than `timeout`.
-pub fn check_ssh_login(host: &str, path: Option<&OsStr>, timeout: Duration) -> Check {
+/// `ssh -o BatchMode=yes <host> true` must succeed, with the Link's own
+/// `ControlMaster=no` and `ControlPath` in `runtime_dir`, so a master from
+/// `rowser host connect` counts. `ssh` comes from `path`, with
+/// `-o ConnectTimeout=10` too; it fails with "no answer" when it runs longer
+/// than `timeout`.
+pub fn check_ssh_login(
+    host: &str,
+    runtime_dir: &Result<PathBuf, String>,
+    path: Option<&OsStr>,
+    timeout: Duration,
+) -> Check {
     let name = format!("host {host}");
     let shown = format!("`ssh -o BatchMode=yes {host} true`");
+    let dir = match runtime_dir {
+        Ok(d) => d,
+        Err(e) => return Check::new(Status::Fail, name, format!("cannot run {shown}: {e}")),
+    };
     let Some(ssh) = path.and_then(|p| find_on_path(p, "ssh", |_| true)) else {
         return Check::new(
             Status::Fail,
@@ -650,6 +661,10 @@ pub fn check_ssh_login(host: &str, path: Option<&OsStr>, timeout: Duration) -> C
         .args([
             "-o",
             "BatchMode=yes",
+            "-o",
+            "ControlMaster=no",
+            "-o",
+            &crate::daemon::control_path_option(dir),
             "-o",
             "ConnectTimeout=10",
             host,
@@ -765,11 +780,12 @@ pub async fn run_doctor<W: Write>(env: &mut DoctorEnv<W>) -> ExitCode {
         // One thread for each Saved host: each ssh check can take up to
         // `ssh_timeout`.
         let (path, timeout) = (env.path.as_deref(), env.ssh_timeout);
+        let run = &env.runtime_dir;
         let logins: Vec<Check> = std::thread::scope(|s| {
             let threads: Vec<_> = config
                 .iter()
                 .flat_map(|c| &c.hosts)
-                .map(|h| s.spawn(move || check_ssh_login(&h.name, path, timeout)))
+                .map(|h| s.spawn(move || check_ssh_login(&h.name, run, path, timeout)))
                 .collect();
             threads
                 .into_iter()

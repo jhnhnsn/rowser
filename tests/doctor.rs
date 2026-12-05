@@ -694,7 +694,8 @@ fn fake_ssh(dir: &TmpDir) -> std::ffi::OsString {
         &bin.join("ssh"),
         &format!(
             "printf '%s\\n' \"$*\" >> {}\n\
-             case \"$5\" in bad) echo 'bad: Permission denied (publickey).' >&2; exit 255;;\n\
+             eval host=\\${{$(($# - 1))}}\n\
+             case \"$host\" in bad) echo 'bad: Permission denied (publickey).' >&2; exit 255;;\n\
              slow) exec sleep 30;; esac\n\
              exit 0",
             dir.0.join("ssh-args").display()
@@ -745,10 +746,15 @@ async fn local_doctor_reports_each_saved_hosts_link_and_ssh_login() {
     let args = std::fs::read_to_string(dir.0.join("ssh-args")).unwrap();
     let mut args: Vec<&str> = args.lines().collect();
     args.sort();
+    // The Link's own options, so a master from `rowser host connect` counts.
+    let rt = dir.0.join("rt");
     assert_eq!(
         args,
-        ["bad", "g14", "new", "old", "pi"]
-            .map(|h| format!("-o BatchMode=yes -o ConnectTimeout=10 {h} true"))
+        ["bad", "g14", "new", "old", "pi"].map(|h| format!(
+            "-o BatchMode=yes -o ControlMaster=no -o ControlPath=\"{}/cm-%C\" \
+             -o ConnectTimeout=10 {h} true",
+            rt.display()
+        ))
     );
 }
 

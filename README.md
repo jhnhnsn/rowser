@@ -233,7 +233,9 @@ On the local machine, `rowser doctor` checks that the config file parses (or pri
 line of the error), that the browser and Profile of each Route and of `[default]` exist (and
 where the request falls back if not), and that the daemon answers, with its version. For each
 Saved host it prints the Link state (with the fix for `needs login` and `version mismatch`) and
-whether `ssh -o BatchMode=yes <host> true` succeeds (it adds `-o ConnectTimeout=10`, runs the
+whether `ssh -o BatchMode=yes <host> true` succeeds (it adds the Link's own `-o ControlMaster=no` and
+`-o ControlPath="<runtime dir>/cm-%C"`, so a master from `rowser host connect` counts, and
+`-o ConnectTimeout=10`; it runs the
 hosts at the same time, and fails with "no answer" after 15 seconds). With no daemon, each
 Saved host warns `no Link; the daemon is not running`. It warns once when the file still has an
 `[unverified]` entry, which is ignored, and when the installed service still runs the daemon
