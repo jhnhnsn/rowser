@@ -106,9 +106,11 @@ pid matching. On non-Linux the `/proc` part yields nothing.
 
 ### `discovery` — deep, local-substitutable
 
-Interface: `find_socket(path: Option<&Path>) -> Result<Conn, NoLink>`: connects to the Shim's
-socket (`ROWSER_SOCKET`, else the Outpost socket) and completes the handshake. Hidden:
-the handshake probe. Tests use a temp directory and real Unix sockets.
+Interface: `find_socket(path: Option<&Path>, kind: SocketKind) -> Result<Conn, NoLink>`:
+connects to the Shim's socket (`ROWSER_SOCKET`, else the Outpost socket) and completes the
+handshake. `SocketKind::Outpost` tries once more after 600 ms when the connection is refused;
+`SocketKind::Override` (`ROWSER_SOCKET`, and `rowser doctor`) does not. Hidden: the handshake
+probe and the retry. Tests use a temp directory and real Unix sockets.
 
 ### `daemon` — the deepest module
 

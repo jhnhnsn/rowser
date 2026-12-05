@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::browsers::{Browsers, Roots};
 use crate::config::{Config, Target};
 use crate::control::{request_async, RequestError};
-use crate::discovery::find_socket;
+use crate::discovery::{find_socket, SocketKind};
 use crate::platform::{find_on_path, real_xdg_open, BROWSER_NAMES, ENVIRONMENT_D_MARK};
 use crate::protocol::{Hello, LinkInfo, LinkState, Msg};
 
@@ -419,7 +419,8 @@ pub fn check_fallback(graphical: bool, path: Option<&OsStr>, self_exe: Option<&P
 /// Link; reports the Daemon's version and any version skew.
 pub async fn check_link(socket: Option<PathBuf>) -> Vec<Check> {
     const NAME: &str = "link";
-    let mut conn = match find_socket(socket.as_deref()).await {
+    // The retry after ECONNREFUSED is the Shim's rule only (spec, Shim).
+    let mut conn = match find_socket(socket.as_deref(), SocketKind::Override).await {
         Ok(conn) => conn,
         Err(e) => {
             // A mismatch means a socket answers; its message names both

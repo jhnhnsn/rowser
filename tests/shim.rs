@@ -284,6 +284,66 @@ async fn open_through_the_rowser_socket_env_var_reaches_the_opener() {
     assert_eq!(String::from_utf8(env.stderr).unwrap(), "");
 }
 
+/// A 0700 folder with a dead socket file `outpost.sock`: connecting to it
+/// gives ECONNREFUSED.
+fn dead_outpost_socket(t: &TmpDir) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = t.path("outpost");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let sock = dir.join("outpost.sock");
+    drop(std::os::unix::net::UnixListener::bind(&sock).unwrap());
+    sock
+}
+
+#[tokio::test]
+async fn open_tries_a_refused_outpost_socket_once_more_and_reaches_the_opener() {
+    let d = start_daemon().await;
+    let t = TmpDir::new();
+    let sock = dead_outpost_socket(&t);
+    let link = d.link();
+    let target = sock.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        std::fs::rename(link, target).unwrap();
+    });
+    let mut env = env(None, Some(sock));
+    let url = Url::parse("https://example.com/retry").unwrap();
+    assert_eq!(run_open(&url, &mut env).await, ExitCode::SUCCESS);
+    let opened: Vec<String> = d.opener.urls().iter().map(|u| u.to_string()).collect();
+    assert_eq!(opened, ["https://example.com/retry"]);
+    assert_eq!(String::from_utf8(env.stderr).unwrap(), "");
+}
+
+#[tokio::test]
+async fn open_with_a_dead_outpost_socket_gives_no_link_after_one_retry() {
+    let t = TmpDir::new();
+    let sock = dead_outpost_socket(&t);
+    let mut env = env(None, Some(sock));
+    let url = Url::parse("https://example.com/dead").unwrap();
+    let start = std::time::Instant::now();
+    assert_eq!(run_open(&url, &mut env).await, ExitCode::FAILURE);
+    let took = start.elapsed();
+    assert!(took >= std::time::Duration::from_millis(600), "{took:?}");
+    assert!(took < std::time::Duration::from_millis(1100), "{took:?}");
+    assert_eq!(
+        String::from_utf8(env.stderr).unwrap(),
+        no_link("https://example.com/dead")
+    );
+}
+
+#[tokio::test]
+async fn a_refused_rowser_socket_gets_no_retry() {
+    let t = TmpDir::new();
+    let sock = dead_outpost_socket(&t);
+    let mut env = env(Some(sock), None);
+    let url = Url::parse("https://example.com/over").unwrap();
+    let start = std::time::Instant::now();
+    assert_eq!(run_open(&url, &mut env).await, ExitCode::FAILURE);
+    let took = start.elapsed();
+    assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+}
+
 #[tokio::test]
 async fn open_prints_a_daemon_error_and_exits_1() {
     let d = start_daemon().await;

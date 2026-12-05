@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use url::Url;
 
 use crate::detect::{callback_ports, Procfs};
-use crate::discovery::find_socket;
+use crate::discovery::{find_socket, SocketKind};
 use crate::platform::real_xdg_open;
 use crate::protocol::Msg;
 
@@ -175,7 +175,12 @@ async fn request_forward<W: Write>(request: Msg, env: &mut ShimEnv<W>) -> Outcom
             _ => None,
         },
     };
-    let mut conn = match find_socket(socket.as_deref()).await {
+    let kind = if env.socket_override.is_some() {
+        SocketKind::Override
+    } else {
+        SocketKind::Outpost
+    };
+    let mut conn = match find_socket(socket.as_deref(), kind).await {
         Ok(conn) => conn,
         Err(e) => {
             if let Some(mismatch) = e.mismatch {

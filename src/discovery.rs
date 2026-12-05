@@ -26,17 +26,46 @@ impl fmt::Display for NoLink {
 
 impl std::error::Error for NoLink {}
 
+/// The wait before the one retry of a refused Outpost socket: longer than
+/// the 500 ms an Outpost can take to repair the socket of a killed one.
+const REFUSED_RETRY_WAIT: Duration = Duration::from_millis(600);
+
+/// Which socket the Shim connects to: the retry rule differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SocketKind {
+    /// `ROWSER_SOCKET`: no retry.
+    Override,
+    /// The Outpost socket: one retry after `ECONNREFUSED`.
+    Outpost,
+}
+
 /// Connects to `path` and completes the handshake. `None`: no socket.
-pub async fn find_socket(path: Option<&Path>) -> Result<Conn<UnixStream>, NoLink> {
+pub async fn find_socket(
+    path: Option<&Path>,
+    kind: SocketKind,
+) -> Result<Conn<UnixStream>, NoLink> {
     let Some(path) = path else {
         return Err(NoLink { mismatch: None });
     };
-    probe(path).await.map_err(|mismatch| NoLink { mismatch })
+    let stream = match UnixStream::connect(path).await {
+        Ok(s) => s,
+        Err(e)
+            if kind == SocketKind::Outpost && e.kind() == std::io::ErrorKind::ConnectionRefused =>
+        {
+            tokio::time::sleep(REFUSED_RETRY_WAIT).await;
+            UnixStream::connect(path)
+                .await
+                .map_err(|_| NoLink { mismatch: None })?
+        }
+        Err(_) => return Err(NoLink { mismatch: None }),
+    };
+    handshake(stream)
+        .await
+        .map_err(|mismatch| NoLink { mismatch })
 }
 
 /// `Err(Some(..))`: the peer speaks another major protocol version.
-async fn probe(path: &Path) -> Result<Conn<UnixStream>, Option<Error>> {
-    let stream = UnixStream::connect(path).await.map_err(|_| None)?;
+async fn handshake(stream: UnixStream) -> Result<Conn<UnixStream>, Option<Error>> {
     match tokio::time::timeout(PROBE_TIMEOUT, Conn::connect(stream, Hello::current())).await {
         Ok(Ok(conn)) => Ok(conn),
         Ok(Err(e @ Error::VersionMismatch { .. })) => Err(Some(e)),
