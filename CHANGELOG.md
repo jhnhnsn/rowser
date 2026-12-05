@@ -71,6 +71,9 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- The spec and the design records now describe the Wrapper (`rowser ssh`), its sockets and the
+  Keeper as removed, and say that v1.0 Links uses protocol 2.0.
+  ([#93](https://github.com/jhnhnsn/rowser/issues/93))
 - `rowser remote install --no-default-browser`, and `rowser host add --no-default-browser` on a
   host that already has this version, now remove what an earlier full install set up there: the
   browser symlinks to rowser, `rowser.desktop`, its `http` and `https` defaults, and rowser's
