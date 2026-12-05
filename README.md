@@ -376,8 +376,8 @@ rowser host remove g14
 ```
 
 ```
-g14  connected  since 2026-11-27 10:02:11  last connected 2026-11-27 10:02:11  outpost 1.0.0
-desk  needs login  since 2026-11-27 10:02:12  last connected never  outpost -
+g14   connected    since 2026-11-27 10:02:11  last connected 2026-11-27 10:02:11  outpost 1.0.0
+desk  needs login  since 2026-11-27 10:02:12  last connected never                outpost -
 ```
 
 - `host add` runs `command -v rowser` in your login shell on the host and saves the path as

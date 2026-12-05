@@ -142,15 +142,8 @@ fn run_inner(args: HostArgs, out: &mut impl Write) -> Result<(), String> {
                 .runtime_dir
                 .map_err(RequestError::Other)
                 .and_then(|d| links(&d));
-            for h in &c.hosts {
-                let line = match &links {
-                    Ok(links) => match links.iter().find(|l| l.host == h.name) {
-                        Some(l) => link_line(l),
-                        None => format!("{}  not loaded (run rowser reload)", h.name),
-                    },
-                    Err(RequestError::NotRunning) => format!("{}  daemon not running", h.name),
-                    Err(RequestError::Other(e)) => format!("{}  unknown: {e}", h.name),
-                };
+            let hosts: Vec<&str> = c.hosts.iter().map(|h| h.name.as_str()).collect();
+            for line in list_lines(&hosts, &links) {
                 writeln!(out, "{line}").map_err(io)?;
             }
             Ok(())
@@ -303,17 +296,44 @@ fn ensure_rowser(
     Ok((INSTALLED_PATH.into(), true))
 }
 
-/// `g14  connected  since <time>  last connected <time>  outpost 1.0.0`: the
-/// Outpost's rowser version.
-fn link_line(l: &LinkInfo) -> String {
-    let last = l.last_connected.map_or("never".into(), control::local_time);
-    let version = l.outpost_rowser_version.as_deref().unwrap_or("-");
-    format!(
-        "{}  {}  since {}  last connected {last}  outpost {version}",
-        l.host,
-        l.state.label(),
-        control::local_time(l.since)
-    )
+/// One `rowser host list` line for each Saved host in `hosts`:
+/// `g14  connected  since <time>  last connected <time>  outpost 1.0.0`,
+/// with the Outpost's rowser version. The alias, state and last connected
+/// columns are padded to the widest value, as in `rowser status`.
+fn list_lines(hosts: &[&str], links: &Result<Vec<LinkInfo>, RequestError>) -> Vec<String> {
+    let last = |l: &LinkInfo| l.last_connected.map_or("never".into(), control::local_time);
+    let host_w = hosts.iter().map(|h| h.len()).max().unwrap_or(0);
+    let shown: &[LinkInfo] = links.as_deref().unwrap_or(&[]);
+    let shown: Vec<&LinkInfo> = shown
+        .iter()
+        .filter(|l| hosts.contains(&l.host.as_str()))
+        .collect();
+    let state_w = shown
+        .iter()
+        .map(|l| l.state.label().len())
+        .max()
+        .unwrap_or(0);
+    let last_w = shown.iter().map(|l| last(l).len()).max().unwrap_or(0);
+    hosts
+        .iter()
+        .map(|h| {
+            let rest = match links {
+                Ok(_) => match shown.iter().find(|l| l.host == *h) {
+                    Some(l) => format!(
+                        "{:<state_w$}  since {}  last connected {:<last_w$}  outpost {}",
+                        l.state.label(),
+                        control::local_time(l.since),
+                        last(l),
+                        l.outpost_rowser_version.as_deref().unwrap_or("-"),
+                    ),
+                    None => "not loaded (run rowser reload)".into(),
+                },
+                Err(RequestError::NotRunning) => "daemon not running".into(),
+                Err(RequestError::Other(e)) => format!("unknown: {e}"),
+            };
+            format!("{h:<host_w$}  {rest}")
+        })
+        .collect()
 }
 
 /// The Links of the Daemon in `runtime_dir`.
@@ -336,4 +356,50 @@ pub fn host_main(action: HostAction) -> ExitCode {
         &mut std::io::stdout(),
         &mut std::io::stderr(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::control::{local_time, RequestError};
+    use crate::protocol::{LinkInfo, LinkState};
+
+    fn link(host: &str, state: LinkState, last: Option<u64>, outpost: Option<&str>) -> LinkInfo {
+        LinkInfo {
+            host: host.into(),
+            state,
+            since: 0,
+            last_connected: last,
+            outpost_version: None,
+            outpost_rowser_version: outpost.map(String::from),
+            target: None,
+        }
+    }
+
+    #[test]
+    fn host_list_pads_the_alias_state_and_last_connected_columns() {
+        let links = vec![
+            link("g14", LinkState::Connected, Some(0), Some("1.0.0")),
+            link("desk", LinkState::NeedsLogin, None, None),
+        ];
+        let lines = super::list_lines(&["g14", "desk", "laptop"], &Ok(links));
+        let t = local_time(0);
+        let never = format!("{:<w$}", "never", w = t.len());
+        assert_eq!(
+            lines,
+            [
+                format!("g14     connected    since {t}  last connected {t}  outpost 1.0.0"),
+                format!("desk    needs login  since {t}  last connected {never}  outpost -"),
+                "laptop  not loaded (run rowser reload)".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn host_list_pads_the_alias_when_the_daemon_is_not_running() {
+        let lines = super::list_lines(&["g14", "desk"], &Err(RequestError::NotRunning));
+        assert_eq!(
+            lines,
+            ["g14   daemon not running", "desk  daemon not running"]
+        );
+    }
 }
