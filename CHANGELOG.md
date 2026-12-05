@@ -71,6 +71,10 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- The ssh login check of `rowser doctor` now uses the Link's own master connection
+  (`ControlMaster=no` and the Link's `ControlPath`), so a host that needs a passphrase or a
+  hardware key passes while its Link is connected. The output shows the full command.
+  ([#94](https://github.com/jhnhnsn/rowser/issues/94))
 - After the Local machine wakes from sleep or its network addresses change, the Daemon
   reconnects its Links at once instead of at the end of the backoff wait. A Link that needs a
   login or has a version mismatch gets one new try. This shows no extra notification.
