@@ -8,7 +8,7 @@ user and root.
 
 ## Consequences
 
-- mosh is not supported: it has no SSH channel to carry the Tunnel. Do not "fix" this by adding a
+- mosh is not supported: it has no SSH channel to carry the Link. Do not "fix" this by adding a
   relay transport without revisiting this ADR.
 - rowser has no crypto or credentials of its own.
 

@@ -1,3 +1,7 @@
+---
+status: Since ADR 0009 the control socket is the Daemon's only socket; the Wrapper and its per-session sockets are removed.
+---
+
 # A control socket for local commands
 
 The Daemon gets a third socket, `rowserd-control.sock`, in its runtime directory (mode 0600,

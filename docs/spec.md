@@ -308,7 +308,8 @@ Newline-delimited JSON. The first message on every connection or stream is a han
 a protocol version `major.minor`. On a major mismatch both sides fail with a clear error naming
 both versions and the update command.
 
-- v1.0 is protocol 1.1 on the control socket and between Shim and Wrapper/Daemon.
+- Protocol 1.1 was used up to v1.0.0-rc.2, between Shim and Wrapper/Daemon and on the control
+  socket. The Wrapper is removed; v1.0 Links is protocol 2.0 (next bullet).
 - *v1.0 Links* is protocol **2.0**. A Link's stdin and stdout carry `yamux` streams; each Shim
   connection, each Callback forward connection and each Daemon-to-Outpost control exchange is
   one stream, with NDJSON inside. The Shim speaks NDJSON to the Outpost socket. A 1.x Shim or

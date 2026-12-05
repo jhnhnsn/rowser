@@ -1,3 +1,7 @@
+---
+status: Since ADR 0010 the Keeper is removed; the Outpost runs this check.
+---
+
 # On Linux the keeper reads /proc to see that a Callback port stops listening
 
 ADR 0004 says the keeper ends a Callback forward when the remote Callback port stops listening
