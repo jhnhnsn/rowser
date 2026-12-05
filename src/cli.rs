@@ -411,8 +411,13 @@ pub fn refuse_test_flags(enabled: bool, command: &Command) -> Result<(), String>
     if enabled || flags.is_empty() {
         return Ok(());
     }
+    let (verb, it) = if flags.len() == 1 {
+        ("is a test flag", "it")
+    } else {
+        ("are test flags", "them")
+    };
     Err(format!(
-        "{} is a test flag; a release build does not accept it",
+        "{} {verb}; a release build does not accept {it}",
         flags.join(", ")
     ))
 }
@@ -435,25 +440,17 @@ fn install_args_from(
         runtime_dir,
         open_command,
         confirm_hosts,
-        test_confirm,
-        confirm_timeout,
-        loopback,
-        forward_timeout,
         ..
     } = cmd
     else {
         return Ok(Vec::new());
     };
-    if test_confirm.is_some()
-        || confirm_timeout.is_some()
-        || !loopback.is_empty()
-        || forward_timeout.is_some()
-    {
-        return Err(
-            "test flags (--test-confirm, --confirm-timeout, --loopback, --forward-timeout) \
-                    cannot go into the installed service"
-                .into(),
-        );
+    let flags = test_flags(cmd);
+    if !flags.is_empty() {
+        return Err(format!(
+            "test flags ({}) cannot go into the installed service",
+            flags.join(", ")
+        ));
     }
     let mut args = Vec::new();
     if let Some(dir) = runtime_dir {
@@ -645,6 +642,33 @@ mod test_flag_gate_tests {
             let err = refuse_test_flags(false, &parse_from(argv).unwrap()).unwrap_err();
             assert!(err.contains(argv[argv.len() - 2]), "{argv:?}: {err}");
         }
+    }
+
+    #[test]
+    fn a_release_build_names_several_test_flags_in_the_plural() {
+        let cmd = parse_from([
+            "rowser",
+            "daemon",
+            "--confirm-timeout",
+            "5",
+            "--forward-timeout",
+            "5",
+        ])
+        .unwrap();
+        assert_eq!(
+            refuse_test_flags(false, &cmd).unwrap_err(),
+            "--confirm-timeout, --forward-timeout are test flags; \
+             a release build does not accept them"
+        );
+    }
+
+    #[test]
+    fn a_release_build_names_one_test_flag_in_the_singular() {
+        let cmd = parse_from(["rowser", "daemon", "--loopback", "127.0.0.1"]).unwrap();
+        assert_eq!(
+            refuse_test_flags(false, &cmd).unwrap_err(),
+            "--loopback is a test flag; a release build does not accept it"
+        );
     }
 
     #[test]

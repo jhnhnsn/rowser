@@ -35,6 +35,8 @@ src/
   logging.rs         tracing subscriber on stderr, level from ROWSER_LOG (default warn)
   platform.rs        default paths per OS (runtime dir or ROWSER_RUNTIME_DIR, browser
                      names)
+  test_hooks.rs      the debug-only gate on the hidden test hooks: a release build ignores
+                     `ROWSER_TEST_*` and refuses the hidden test flags
   test_support.rs    `#[cfg(test)]` helpers for unit tests; includes tests/common/script.rs
 tests/               level-2 integration tests and the level-3 sshd e2e test
 install.sh           Release installer (rowser-installer.sh); hidden test seam ROWSER_INSTALL_BASE_URL
@@ -160,7 +162,8 @@ one value.
   mode 0700 and belong to the user (`prepare_dir` refuses others), and relays each Shim
   connection, byte for byte, on a new stream to the Daemon. The handshake runs from end to
   end, so a 1.x Shim gets the mismatch error from the Daemon. `outpost_dir()` is
-  `/tmp/rowser-<uid>`, or the hidden test hook `ROWSER_TEST_OUTPOST_DIR`.
+  `/tmp/rowser-<uid>`, or the hidden test hook `ROWSER_TEST_OUTPOST_DIR` (a release build
+  ignores it).
 - `daemon/link`: `Backoff` (1 s, doubles, 60 s maximum; reset after a `Pong` on a control
   stream), `LinkState` (`Connecting`, `Connected`, `NeedsLogin`, `VersionMismatch`). An ssh login failure before
   the first connection (exit status 255 and `Permission denied (…)` on stderr, not from a
@@ -261,7 +264,8 @@ an `Ssh { program, options }` (the options go before `-- <host>`), which the Dae
 update uses. Without `default_browser` (`--no-default-browser`) the remote script installs only
 the binary and writes the marker `NO_DEFAULT_BROWSER_MARKER`; a full install removes it.
 `source_for(local_build, release_url)` picks the `BinarySource`; `test_local_build()` reads the
-hidden `ROWSER_TEST_LOCAL_BUILD` hook for `host add` and the Daemon. After a successful
+hidden `ROWSER_TEST_LOCAL_BUILD` hook for `host add` and the Daemon (a release build ignores
+it). After a successful
 `rowser remote install`, `install_main` sends `Reconnect` for the host to a running Daemon.
 
 ## Dependency direction

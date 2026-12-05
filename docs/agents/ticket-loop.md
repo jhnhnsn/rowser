@@ -34,6 +34,8 @@ rowser is a CLI; test it from the terminal.
   localhost (`/usr/bin/sshd` is installed). `tests/e2e_sshd.rs` runs a Link through it: its
   `ssh` passes `-F <temp ssh_config>` and runs each remote command under `env -i HOME=<tmp>
   PATH=<toolbox> ROWSER_TEST_OUTPOST_DIR=<tmp>/o`, and the Shim runs under `setsid`.
+- The hidden test hooks (`ROWSER_TEST_*` and the hidden test flags) work only in debug builds
+  (`target/debug/rowser`); a release build ignores or refuses them.
 - Confirmations: hidden daemon flags `--test-confirm approve|deny|hang` (scripted Notifier, no
   desktop) and `--confirm-timeout <secs>` (default 60).
 - Callback forwards on one machine: run the daemon with the hidden `--loopback ::1` so the
