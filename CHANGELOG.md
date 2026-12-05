@@ -71,6 +71,11 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- With `auto_update = true`, the Daemon updates a Saved host only when its own rowser has a newer
+  major version than the host's. When the host has a newer one, the Daemon shows the version
+  mismatch notification once and tells you to update rowser on this machine, so two Local
+  machines with different versions never install over each other.
+  ([#89](https://github.com/jhnhnsn/rowser/issues/89))
 - The Outpost on a Saved host pings the Daemon every 15 s. When no answer comes in 45 s, it
   treats the Link as dropped and exits, so a URL goes to another live Link at once, not into a
   Link that hangs. ([#88](https://github.com/jhnhnsn/rowser/issues/88))
