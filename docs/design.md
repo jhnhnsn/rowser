@@ -207,7 +207,9 @@ rowser && rowser --version'` (`FIND_COMMAND`) and reads the path line and the `r
 line after it (a login-shell profile can print lines before them). When the path is missing (or
 a name, not a path) or the version is not this one, it runs `remote_install::install` (with the
 default-browser part unless `--no-default-browser`), and `remote_path` is
-`~/.local/bin/rowser`; else the found path. It saves the entry with `config::add_host`. An entry
+`~/.local/bin/rowser`; else the found path. When this version is already there and
+`--no-default-browser` is given, it runs `remote_install::remove_default_browser` (the same
+removal as an install without the default-browser part, with no new binary). It saves the entry with `config::add_host`. An entry
 of the same name is updated in place: `remote_path` (its decor stays) and `default_browser`
 (a plain `add` means true, spec); other keys and comments stay, so the same `add` twice gives
 the same text. After an install it also sends `Reconnect`, so a Link that waits in version
@@ -271,8 +273,12 @@ default for `http` and `https` (`default_by`: `DefaultBy::XdgMime`, `DefaultBy::
 or none). A kept user file, a failed write or a failed `xdg-mime` is a warning, not an error.
 `install(host, source, default_browser)` uses the `ssh` on `PATH`; `install_with(&Ssh, …)` takes
 an `Ssh { program, options }` (the options go before `-- <host>`), which the Daemon's automatic
-update uses. Without `default_browser` (`--no-default-browser`) the remote script installs only
-the binary and writes the marker `NO_DEFAULT_BROWSER_MARKER`; a full install removes it.
+update uses. Without `default_browser` (`--no-default-browser`) the remote script installs the
+binary, removes the default-browser part of an earlier install (`remove_default_browser_script`:
+the browser symlinks that resolve to rowser, `rowser.desktop`, rowser's `http`/`https` lines in a
+`mimeapps.list` that has them (a symlink is kept, with a warning) and a marked
+`environment.d/rowser.conf`; never `xdg-mime`) and writes the marker `NO_DEFAULT_BROWSER_MARKER`;
+a full install removes the marker. `remove_default_browser(host)` runs only the removal over `ssh`.
 `source_for(local_build, release_url)` picks the `BinarySource`; `test_local_build()` reads the
 hidden `ROWSER_TEST_LOCAL_BUILD` hook for `host add` and the Daemon (a release build ignores
 it). After a successful

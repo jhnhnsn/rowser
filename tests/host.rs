@@ -374,6 +374,8 @@ fn add_with_no_default_browser_on_this_version_removes_the_default_browser_part(
     assert!(!home
         .join(".local/share/applications/rowser.desktop")
         .exists());
+    let mimeapps = std::fs::read_to_string(home.join(".config/mimeapps.list")).unwrap();
+    assert!(!mimeapps.contains("rowser"), "{mimeapps}");
     assert!(home
         .join(rowser::remote_install::NO_DEFAULT_BROWSER_MARKER)
         .is_file());

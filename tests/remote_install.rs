@@ -468,6 +468,9 @@ fn no_default_browser_keeps_files_that_are_not_rowsers() {
     let mimeapps = home.join(".config/mimeapps.list");
     let own = "[Default Applications]\nx-scheme-handler/http=firefox.desktop\n";
     std::fs::write(&mimeapps, own).unwrap();
+    // A hard link shows that a mimeapps.list with no rowser line is not rewritten.
+    let linked = dir.join("mimeapps-link");
+    std::fs::hard_link(&mimeapps, &linked).unwrap();
     let local = dir.join("rowser-built");
     std::fs::write(&local, "LOCAL").unwrap();
 
@@ -495,6 +498,13 @@ fn no_default_browser_keeps_files_that_are_not_rowsers() {
         "MINE"
     );
     assert_eq!(std::fs::read_to_string(&mimeapps).unwrap(), own);
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(
+            std::fs::metadata(&mimeapps).unwrap().ino(),
+            std::fs::metadata(&linked).unwrap().ino()
+        );
+    }
     assert!(home.join(MARKER).is_file());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -688,6 +698,39 @@ fn install_keeps_a_mimeapps_list_symlink_and_warns() {
         std::fs::read_to_string(&target).unwrap(),
         "[Default Applications]\n"
     );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("warning") && stderr.contains("~/.config/mimeapps.list"),
+        "{stderr}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn no_default_browser_keeps_a_mimeapps_list_symlink_and_warns() {
+    let dir = temp_dir("nodbmimesym");
+    let home = dir.join("home");
+    std::fs::create_dir_all(home.join(".config")).unwrap();
+    let target = dir.join("dotfiles-mimeapps.list");
+    let own = "[Default Applications]\nx-scheme-handler/https=rowser.desktop\n";
+    std::fs::write(&target, own).unwrap();
+    std::os::unix::fs::symlink(&target, home.join(MIMEAPPS)).unwrap();
+    let local = dir.join("rowser-built");
+    std::fs::write(&local, "LOCAL").unwrap();
+
+    let out = run_install_with(
+        &dir,
+        &home,
+        "Linux x86_64",
+        &[
+            "--local-build",
+            local.to_str().unwrap(),
+            "--no-default-browser",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_link(home.join(MIMEAPPS)).unwrap(), target);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), own);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("warning") && stderr.contains("~/.config/mimeapps.list"),

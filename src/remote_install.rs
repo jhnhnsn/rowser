@@ -139,13 +139,14 @@ pub const NO_DEFAULT_BROWSER_MARKER: &str = ".local/share/rowser/no-default-brow
 /// (see [`remove_default_browser_script`]). It writes only
 /// under `$HOME`. No single quotes, so it fits in `sh -c '…'`.
 pub fn remote_script(default_browser: bool) -> String {
-    let mut s = String::from(
-        "set -e; [ -n \"$HOME\" ] || { echo \"HOME is not set\" >&2; exit 1; }; \
+    let mut s = format!(
+        "set -e; {HOME_GUARD} \
          d=\"$HOME/.local/bin\"; mkdir -p \"$d\"; rm -f \"$d/.rowser.tmp\"; cat >\"$d/.rowser.tmp\"; \
          chmod 755 \"$d/.rowser.tmp\"; mv -f \"$d/.rowser.tmp\" \"$d/rowser\";",
     );
     let marker = format!("\"$HOME/{NO_DEFAULT_BROWSER_MARKER}\"");
     if !default_browser {
+        s.push(' ');
         s.push_str(&remove_default_browser_script());
         return s;
     }
@@ -158,20 +159,26 @@ pub fn remote_script(default_browser: bool) -> String {
     s
 }
 
-/// The `awk` program that drops the `http` and `https` entries whose value is
-/// `rowser.desktop` from a `mimeapps.list` and keeps every other line. No
-/// quotes and `$` escaped for `sh` double quotes.
-const MIMEAPPS_REMOVE_AWK: &str =
-    "/^x-scheme-handler\\/https?[ \\t]*=[ \\t]*rowser\\.desktop;?[ \\t]*\\$/ {next} {print}";
+/// The `awk` pattern of the `http` and `https` entries in a `mimeapps.list`
+/// whose value is `rowser.desktop`. No quotes and `$` escaped for `sh` double
+/// quotes.
+const MIMEAPPS_ROWSER_LINE: &str =
+    "/^x-scheme-handler\\/https?[ \\t]*=[ \\t]*rowser\\.desktop;?[ \\t]*\\$/";
+
+/// The `sh` guard that stops a remote script when `$HOME` is empty.
+const HOME_GUARD: &str = "[ -n \"$HOME\" ] || { echo \"HOME is not set\" >&2; exit 1; };";
 
 /// The `sh` script that removes the default-browser part of an earlier
 /// install, then writes the marker [`NO_DEFAULT_BROWSER_MARKER`]: the
 /// `~/.local/bin` browser symlinks that resolve to rowser, `rowser.desktop`,
-/// its `x-scheme-handler` entries in `~/.config/mimeapps.list` (a symlink there
-/// is kept), and `environment.d/rowser.conf` only when it has rowser's mark.
-/// It never runs `xdg-mime`. No single quotes, so it fits in `sh -c '…'`.
+/// its `x-scheme-handler` entries in `~/.config/mimeapps.list` (it rewrites
+/// the file only when it has one; a symlink there is kept, with a warning),
+/// and `environment.d/rowser.conf` only when it has rowser's mark. It never
+/// runs `xdg-mime`. No single quotes, so it fits in `sh -c '…'`.
 pub fn remove_default_browser_script() -> String {
-    let mut s = String::from(" d=\"$HOME/.local/bin\";");
+    let mut s = format!("{HOME_GUARD} d=\"$HOME/.local/bin\";");
+    // `-ef` is in POSIX.1-2024 (not 2017); dash, bash and busybox sh have it,
+    // and it needs no `readlink`, which some Remote hosts do not have.
     for name in BROWSER_NAMES {
         s.push_str(&format!(
             " l=\"$d/{name}\"; if [ -L \"$l\" ] && [ \"$l\" -ef \"$d/rowser\" ]; then rm -f \"$l\"; fi;"
@@ -182,8 +189,10 @@ pub fn remove_default_browser_script() -> String {
          f=\"$HOME/.config/environment.d/rowser.conf\"; \
          if [ ! -L \"$f\" ] && [ -f \"$f\" ] && [ \"$(head -n 1 \"$f\")\" = \"{ENVIRONMENT_D_MARK}\" ]; then rm -f \"$f\"; fi; \
          m=\"$HOME/.config/mimeapps.list\"; \
-         if [ -f \"$m\" ] && [ ! -L \"$m\" ]; then \
-         rm -f \"$m.tmp\"; awk \"{MIMEAPPS_REMOVE_AWK}\" \"$m\" >\"$m.tmp\" && mv -f \"$m.tmp\" \"$m\"; fi; \
+         if [ -f \"$m\" ] && awk \"{MIMEAPPS_ROWSER_LINE} {{f=1}} END {{exit !f}}\" \"$m\"; then \
+         if [ -L \"$m\" ]; then echo \"rowser: warning: kept ~/.config/mimeapps.list: it is a symlink. \
+         Remove the x-scheme-handler/http and x-scheme-handler/https lines for rowser.desktop from it.\" >&2; \
+         else rm -f \"$m.tmp\"; awk \"{MIMEAPPS_ROWSER_LINE} {{next}} {{print}}\" \"$m\" >\"$m.tmp\" && mv -f \"$m.tmp\" \"$m\"; fi; fi; \
          mkdir -p \"$HOME/.local/share/rowser\"; \
          m=\"$HOME/{NO_DEFAULT_BROWSER_MARKER}\"; rm -f \"$m\"; : >\"$m\";"
     ));
@@ -522,6 +531,14 @@ pub fn install_main(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_removal_script_fits_in_sh_c_and_never_runs_xdg_mime() {
+        let s = remove_default_browser_script();
+        assert!(!s.contains('\''), "{s}");
+        assert!(!s.contains("xdg-mime"), "{s}");
+        assert!(s.contains("[ -n \"$HOME\" ]"), "{s}");
+    }
 
     #[test]
     fn linux_x86_64_maps_to_the_musl_asset() {
