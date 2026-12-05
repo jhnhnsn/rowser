@@ -21,5 +21,6 @@ pub mod route;
 pub mod routes;
 pub mod service;
 pub mod shim;
+pub mod test_hooks;
 #[cfg(test)]
 mod test_support;

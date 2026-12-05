@@ -287,6 +287,10 @@ fn parse_loopback(text: &str) -> Result<std::net::IpAddr, String> {
 
 /// Runs a parsed command.
 pub fn run(command: Command) -> ExitCode {
+    if let Err(e) = refuse_test_flags(crate::test_hooks::ENABLED, &command) {
+        eprintln!("rowser {}: {e}", command.label());
+        return ExitCode::from(2);
+    }
     match command {
         // First, so it wins over any `rowser daemon` action.
         Command::Daemon {
@@ -363,6 +367,54 @@ pub fn run(command: Command) -> ExitCode {
             !no_default_browser,
         ),
     }
+}
+
+/// The hidden test flags `command` uses, by name.
+fn test_flags(command: &Command) -> Vec<&'static str> {
+    let mut flags = Vec::new();
+    match command {
+        Command::Daemon {
+            test_confirm,
+            confirm_timeout,
+            loopback,
+            forward_timeout,
+            ..
+        } => {
+            if test_confirm.is_some() {
+                flags.push("--test-confirm");
+            }
+            if confirm_timeout.is_some() {
+                flags.push("--confirm-timeout");
+            }
+            if !loopback.is_empty() {
+                flags.push("--loopback");
+            }
+            if forward_timeout.is_some() {
+                flags.push("--forward-timeout");
+            }
+        }
+        Command::Remote {
+            action:
+                RemoteAction::Install {
+                    release_url: Some(_),
+                    ..
+                },
+        } => flags.push("--release-url"),
+        _ => {}
+    }
+    flags
+}
+
+/// Refuses the hidden test flags when `enabled` is false (a release build).
+pub fn refuse_test_flags(enabled: bool, command: &Command) -> Result<(), String> {
+    let flags = test_flags(command);
+    if enabled || flags.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} is a test flag; a release build does not accept it",
+        flags.join(", ")
+    ))
 }
 
 /// The daemon flags of `rowser daemon <flags> install`, as `rowser daemon`
@@ -567,6 +619,46 @@ mod install_args_tests {
             let err = args_of(&argv).unwrap_err();
             assert!(err.contains("test flags"), "{flag:?}: {err}");
         }
+    }
+}
+
+#[cfg(test)]
+mod test_flag_gate_tests {
+    use super::*;
+
+    #[test]
+    fn a_release_build_refuses_each_test_flag() {
+        for argv in [
+            &["rowser", "daemon", "--test-confirm", "approve"][..],
+            &["rowser", "daemon", "--confirm-timeout", "5"],
+            &["rowser", "daemon", "--loopback", "127.0.0.1"],
+            &["rowser", "daemon", "--forward-timeout", "5"],
+            &[
+                "rowser",
+                "remote",
+                "install",
+                "h",
+                "--release-url",
+                "http://x",
+            ],
+        ] {
+            let err = refuse_test_flags(false, &parse_from(argv).unwrap()).unwrap_err();
+            assert!(err.contains(argv[argv.len() - 2]), "{argv:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_debug_build_accepts_the_test_flags() {
+        let cmd = parse_from(["rowser", "daemon", "--test-confirm", "approve"]).unwrap();
+        assert!(refuse_test_flags(true, &cmd).is_ok());
+    }
+
+    #[test]
+    fn a_release_build_accepts_the_public_flags() {
+        let cmd = parse_from(["rowser", "remote", "install", "h", "--local-build", "/x"]).unwrap();
+        assert!(refuse_test_flags(false, &cmd).is_ok());
+        let cmd = parse_from(["rowser", "daemon", "--confirm-hosts", "a*"]).unwrap();
+        assert!(refuse_test_flags(false, &cmd).is_ok());
     }
 }
 

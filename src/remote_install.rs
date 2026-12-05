@@ -362,7 +362,7 @@ const TEST_LOCAL_BUILD_VAR: &str = "ROWSER_TEST_LOCAL_BUILD";
 
 /// The local build that [`TEST_LOCAL_BUILD_VAR`] gives, if set.
 pub fn test_local_build() -> Option<PathBuf> {
-    std::env::var_os(TEST_LOCAL_BUILD_VAR)
+    crate::test_hooks::var_os(TEST_LOCAL_BUILD_VAR)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }

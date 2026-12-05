@@ -42,7 +42,7 @@ pub(crate) fn euid() -> u32 {
 /// The Outpost socket folder: `/tmp/rowser-<uid>`, from the UID alone
 /// (only the hidden test hook replaces it).
 pub fn outpost_dir() -> PathBuf {
-    match std::env::var_os(TEST_DIR_VAR).filter(|v| !v.is_empty()) {
+    match crate::test_hooks::var_os(TEST_DIR_VAR).filter(|v| !v.is_empty()) {
         Some(d) => PathBuf::from(d),
         None => PathBuf::from(format!("/tmp/rowser-{}", euid())),
     }
@@ -400,8 +400,8 @@ async fn answer_control(stream: mux::Stream) -> crate::protocol::Result<()> {
         let reply = match msg {
             Msg::Ping => Msg::Pong {
                 version: Hello::current().version(),
-                rowser_version: std::env::var(TEST_VERSION_VAR)
-                    .ok()
+                rowser_version: crate::test_hooks::var_os(TEST_VERSION_VAR)
+                    .and_then(|v| v.into_string().ok())
                     .filter(|v| !v.is_empty())
                     .or_else(crate::protocol::rowser_version),
             },
