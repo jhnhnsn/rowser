@@ -346,6 +346,42 @@ fn add_with_no_default_browser_installs_only_the_binary() {
 }
 
 #[test]
+fn add_with_no_default_browser_on_this_version_removes_the_default_browser_part() {
+    let w = World::new("hr");
+    assert!(w.host(&["add", "g14"], None).status.success());
+    let home = w.remote_home();
+    assert!(std::fs::symlink_metadata(home.join(".local/bin/xdg-open")).is_ok());
+    std::fs::remove_file(w.dir.0.join("args")).unwrap();
+
+    let out = w.host(
+        &["add", "g14", "--no-default-browser"],
+        Some("/remote/.local/bin/rowser"),
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(!w.installed(), "no new binary");
+    let bin = home.join(".local/bin");
+    let mut left: Vec<String> = std::fs::read_dir(&bin)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["rowser"]);
+    assert_eq!(
+        std::fs::read_to_string(bin.join("rowser")).unwrap(),
+        "LOCAL"
+    );
+    assert!(!home.join(".config/environment.d/rowser.conf").exists());
+    assert!(!home
+        .join(".local/share/applications/rowser.desktop")
+        .exists());
+    assert!(home
+        .join(rowser::remote_install::NO_DEFAULT_BROWSER_MARKER)
+        .is_file());
+    let c = rowser::config::parse(&w.config()).unwrap();
+    assert!(!c.hosts[0].default_browser);
+}
+
+#[test]
 fn a_failed_install_saves_nothing() {
     let w = World::new("hf");
     std::fs::remove_file(w.dir.0.join("rowser-built")).unwrap();

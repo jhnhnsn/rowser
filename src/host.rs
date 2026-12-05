@@ -282,6 +282,9 @@ fn ensure_rowser(
     let local = env!("CARGO_PKG_VERSION");
     if let Some(f) = &found {
         if f.version.as_deref() == Some(local) {
+            if !default_browser {
+                crate::remote_install::remove_default_browser(host)?;
+            }
             return Ok((f.path.clone(), false));
         }
     }

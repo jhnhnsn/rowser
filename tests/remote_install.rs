@@ -406,6 +406,100 @@ fn no_default_browser_installs_only_the_binary_and_writes_the_marker() {
 }
 
 #[test]
+fn no_default_browser_after_a_full_install_leaves_only_the_binary_and_the_marker() {
+    let dir = temp_dir("nodbrm");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let local = dir.join("rowser-built");
+    std::fs::write(&local, "LOCAL").unwrap();
+    let local_s = local.to_str().unwrap();
+
+    // A full install without xdg-mime writes mimeapps.list.
+    let out = run_install(&dir, &home, "Linux x86_64", &local);
+    assert!(out.status.success(), "{out:?}");
+    let mimeapps = home.join(".config/mimeapps.list");
+    let before = std::fs::read_to_string(&mimeapps).unwrap();
+    std::fs::write(
+        &mimeapps,
+        format!("{before}[Added Associations]\ntext/html=firefox.desktop\n"),
+    )
+    .unwrap();
+
+    // The xdg-mime on the remote must never run on removal.
+    let xdg = fake_xdg_mime(&dir);
+    let out = run_install_remote(
+        &dir,
+        &home,
+        "Linux x86_64",
+        &["--local-build", local_s, "--no-default-browser"],
+        Some(&xdg),
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert!(!dir.join("xdg-mime.args").exists());
+    let bin = home.join(".local/bin");
+    let mut left: Vec<String> = std::fs::read_dir(&bin)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["rowser"]);
+    assert!(!home.join(ENV_D).exists());
+    assert!(!home
+        .join(".local/share/applications/rowser.desktop")
+        .exists());
+    assert!(home.join(MARKER).is_file());
+    assert_eq!(
+        std::fs::read_to_string(&mimeapps).unwrap(),
+        "[Default Applications]\n[Added Associations]\ntext/html=firefox.desktop\n"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn no_default_browser_keeps_files_that_are_not_rowsers() {
+    let dir = temp_dir("nodbkeep");
+    let home = dir.join("home");
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(home.join(".config/environment.d")).unwrap();
+    std::fs::write(home.join(ENV_D), "BROWSER=firefox\n").unwrap();
+    std::os::unix::fs::symlink("/usr/bin/firefox", bin.join("www-browser")).unwrap();
+    std::fs::write(bin.join("sensible-browser"), "MINE").unwrap();
+    let mimeapps = home.join(".config/mimeapps.list");
+    let own = "[Default Applications]\nx-scheme-handler/http=firefox.desktop\n";
+    std::fs::write(&mimeapps, own).unwrap();
+    let local = dir.join("rowser-built");
+    std::fs::write(&local, "LOCAL").unwrap();
+
+    let out = run_install_with(
+        &dir,
+        &home,
+        "Linux x86_64",
+        &[
+            "--local-build",
+            local.to_str().unwrap(),
+            "--no-default-browser",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::read_to_string(home.join(ENV_D)).unwrap(),
+        "BROWSER=firefox\n"
+    );
+    assert_eq!(
+        std::fs::read_link(bin.join("www-browser")).unwrap(),
+        Path::new("/usr/bin/firefox")
+    );
+    assert_eq!(
+        std::fs::read_to_string(bin.join("sensible-browser")).unwrap(),
+        "MINE"
+    );
+    assert_eq!(std::fs::read_to_string(&mimeapps).unwrap(), own);
+    assert!(home.join(MARKER).is_file());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn install_works_with_a_space_in_home() {
     let dir = temp_dir("envdspace");
     let home = dir.join("env d");

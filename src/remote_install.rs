@@ -135,7 +135,8 @@ pub const NO_DEFAULT_BROWSER_MARKER: &str = ".local/share/rowser/no-default-brow
 /// `$HOME/.local/bin/rowser`. With `default_browser`, it also links the
 /// browser names to it, writes `~/.config/environment.d/rowser.conf` (see
 /// [`environment_d_script`]) and `rowser.desktop`, and removes the marker;
-/// without, it writes the marker [`NO_DEFAULT_BROWSER_MARKER`]. It writes only
+/// without, it removes that part of an earlier install and writes the marker
+/// (see [`remove_default_browser_script`]). It writes only
 /// under `$HOME`. No single quotes, so it fits in `sh -c '…'`.
 pub fn remote_script(default_browser: bool) -> String {
     let mut s = String::from(
@@ -145,9 +146,7 @@ pub fn remote_script(default_browser: bool) -> String {
     );
     let marker = format!("\"$HOME/{NO_DEFAULT_BROWSER_MARKER}\"");
     if !default_browser {
-        s.push_str(&format!(
-            " mkdir -p \"$HOME/.local/share/rowser\"; rm -f {marker}; : >{marker};"
-        ));
+        s.push_str(&remove_default_browser_script());
         return s;
     }
     s.push_str(&format!(" rm -f {marker};"));
@@ -156,6 +155,38 @@ pub fn remote_script(default_browser: bool) -> String {
     }
     s.push_str(&environment_d_script());
     s.push_str(&desktop_script());
+    s
+}
+
+/// The `awk` program that drops the `http` and `https` entries whose value is
+/// `rowser.desktop` from a `mimeapps.list` and keeps every other line. No
+/// quotes and `$` escaped for `sh` double quotes.
+const MIMEAPPS_REMOVE_AWK: &str =
+    "/^x-scheme-handler\\/https?[ \\t]*=[ \\t]*rowser\\.desktop;?[ \\t]*\\$/ {next} {print}";
+
+/// The `sh` script that removes the default-browser part of an earlier
+/// install, then writes the marker [`NO_DEFAULT_BROWSER_MARKER`]: the
+/// `~/.local/bin` browser symlinks that resolve to rowser, `rowser.desktop`,
+/// its `x-scheme-handler` entries in `~/.config/mimeapps.list` (a symlink there
+/// is kept), and `environment.d/rowser.conf` only when it has rowser's mark.
+/// It never runs `xdg-mime`. No single quotes, so it fits in `sh -c '…'`.
+pub fn remove_default_browser_script() -> String {
+    let mut s = String::from(" d=\"$HOME/.local/bin\";");
+    for name in BROWSER_NAMES {
+        s.push_str(&format!(
+            " l=\"$d/{name}\"; if [ -L \"$l\" ] && [ \"$l\" -ef \"$d/rowser\" ]; then rm -f \"$l\"; fi;"
+        ));
+    }
+    s.push_str(&format!(
+        " rm -f \"$HOME/.local/share/applications/rowser.desktop\"; \
+         f=\"$HOME/.config/environment.d/rowser.conf\"; \
+         if [ ! -L \"$f\" ] && [ -f \"$f\" ] && [ \"$(head -n 1 \"$f\")\" = \"{ENVIRONMENT_D_MARK}\" ]; then rm -f \"$f\"; fi; \
+         m=\"$HOME/.config/mimeapps.list\"; \
+         if [ -f \"$m\" ] && [ ! -L \"$m\" ]; then \
+         rm -f \"$m.tmp\"; awk \"{MIMEAPPS_REMOVE_AWK}\" \"$m\" >\"$m.tmp\" && mv -f \"$m.tmp\" \"$m\"; fi; \
+         mkdir -p \"$HOME/.local/share/rowser\"; \
+         m=\"$HOME/{NO_DEFAULT_BROWSER_MARKER}\"; rm -f \"$m\"; : >\"$m\";"
+    ));
     s
 }
 
@@ -354,6 +385,27 @@ pub fn install_with(
         desktop: has(DESKTOP_WRITTEN),
         default_by,
     })
+}
+
+/// Removes the default-browser part of an earlier install from `host` and
+/// writes the marker, with no new binary (see [`remove_default_browser_script`]).
+pub fn remove_default_browser(host: &str) -> Result<(), String> {
+    let status = Command::new("ssh")
+        .args([
+            "--",
+            host,
+            &format!("sh -c '{}'", remove_default_browser_script()),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status()
+        .map_err(|e| format!("cannot run ssh: {e}"))?;
+    if !status.success() {
+        return Err(format!(
+            "removing the default-browser part on {host} failed ({status})"
+        ));
+    }
+    Ok(())
 }
 
 /// The hidden test hook: a local build for the installs of `host add` and
