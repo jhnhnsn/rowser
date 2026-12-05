@@ -174,7 +174,8 @@ pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStat
             tokio::time::sleep(wait).await;
             continue;
         }
-        if host.auto_update && !update_tried {
+        // Never replace a newer Outpost: another Local machine installed it.
+        if host.auto_update && !update_tried && !is_outpost_newer(outpost.as_deref()) {
             update_tried = true;
             match update(&inner, &host).await {
                 Ok(()) => {
@@ -222,6 +223,16 @@ fn major(version: &str) -> &str {
 /// this build. An Outpost that gives no version is not a mismatch.
 pub(super) fn is_version_mismatch(outpost: Option<&str>) -> bool {
     outpost.is_some_and(|v| major(v.trim()) != major(env!("CARGO_PKG_VERSION")))
+}
+
+/// True when the Outpost's rowser has a newer major version than this
+/// build. An Outpost that gives no version, or no number, is not newer.
+pub(super) fn is_outpost_newer(outpost: Option<&str>) -> bool {
+    let number = |v: &str| major(v.trim()).parse::<u64>().ok();
+    match (outpost.and_then(number), number(env!("CARGO_PKG_VERSION"))) {
+        (Some(o), Some(local)) => o > local,
+        _ => false,
+    }
 }
 
 /// The automatic update: the remote install of this version on `host`,
@@ -404,6 +415,16 @@ mod tests {
         assert!(!is_version_mismatch(Some("1.0.0")));
         assert!(!is_version_mismatch(Some("1.4.2")));
         assert!(!is_version_mismatch(None));
+    }
+
+    #[test]
+    fn only_a_newer_major_version_is_a_newer_outpost() {
+        assert!(is_outpost_newer(Some("2.0.0")));
+        assert!(is_outpost_newer(Some("10.0.0")));
+        assert!(!is_outpost_newer(Some("0.9.0")));
+        assert!(!is_outpost_newer(Some("1.4.2")));
+        assert!(!is_outpost_newer(Some("x.0.0")));
+        assert!(!is_outpost_newer(None));
     }
 
     #[test]

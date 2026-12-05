@@ -30,12 +30,15 @@ struct Setup {
     old_path: &'static str,
     /// The update installs this build; false: a missing file, so it fails.
     build_ok: bool,
+    /// The rowser version the Outpost on the host gives.
+    outpost_version: &'static str,
 }
 
 const DEFAULT: Setup = Setup {
     auto_update: true,
     old_path: ".local/bin/rowser",
     build_ok: true,
+    outpost_version: "0.9.0",
 };
 
 struct World {
@@ -52,7 +55,10 @@ impl World {
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
         write_script(
             &old,
-            &format!("ROWSER_TEST_OUTPOST_VERSION=0.9.0 exec {ROWSER} \"$@\""),
+            &format!(
+                "ROWSER_TEST_OUTPOST_VERSION={} exec {ROWSER} \"$@\"",
+                setup.outpost_version
+            ),
         );
         std::fs::create_dir_all(d.join("bin")).unwrap();
         let ssh = d.join("bin").join("ssh");
@@ -214,6 +220,29 @@ async fn a_mismatch_without_auto_update_notifies_once_and_stops_retries() {
         notices[0].body()
     );
     assert_eq!(w.installs(), 0);
+    assert!(w.status().contains("VersionMismatch"), "{}", w.status());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_outpost_is_not_replaced_and_notifies_once() {
+    // Another Local machine with a newer rowser installed this Outpost.
+    let w = World::start(Setup {
+        outpost_version: "99.0.0",
+        ..DEFAULT
+    });
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    w.wait_for_retries().await;
+    assert_eq!(w.installs(), 0, "{}", w.args());
+    assert_eq!(w.attempts(), 1, "{}", w.args());
+    let notices = w.notifier.notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0].subject,
+        Subject::Link(LinkEvent::VersionMismatch {
+            outpost: Some("99.0.0".into()),
+            after_update: false,
+        })
+    );
     assert!(w.status().contains("VersionMismatch"), "{}", w.status());
 }
 
