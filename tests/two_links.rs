@@ -44,8 +44,15 @@ impl Local {
 
     /// Like `start`, but the Outpost reads its stdin through a `cat`, so
     /// `close_link` can close the Outpost's stdin without a kill.
+    ///
+    /// The `cat` reads fd 3, not `<&0`: dash (`/bin/sh` on Debian and
+    /// Ubuntu) gives a background command /dev/null as stdin before its own
+    /// redirections, so `<&0` there reads /dev/null and the Link ends at once.
     fn start_closable(outpost: &Path) -> Local {
-        Local::start_with(outpost, "{ cat <&0 & echo $! > {pid}; wait; } | \"$@\"")
+        Local::start_with(
+            outpost,
+            "{ cat <&3 & echo $! > {pid}; wait; } 3<&0 | \"$@\"",
+        )
     }
 
     /// `run` is the end of the fake `ssh`: it runs `"$@"`, the Outpost, and
