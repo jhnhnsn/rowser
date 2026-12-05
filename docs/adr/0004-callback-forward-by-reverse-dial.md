@@ -1,5 +1,5 @@
 ---
-status: dial mechanism superseded by ADR 0010
+status: dial mechanism and the detached Keeper superseded by ADR 0010
 ---
 
 # Callback forwards reverse-dial through the Tunnel
