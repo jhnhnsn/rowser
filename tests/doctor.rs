@@ -694,6 +694,7 @@ fn fake_ssh(dir: &TmpDir) -> std::ffi::OsString {
         &bin.join("ssh"),
         &format!(
             "printf '%s\\n' \"$*\" >> {}\n\
+             # The host is the second-last argument (the last is `true`).\n\
              eval host=\\${{$(($# - 1))}}\n\
              case \"$host\" in bad) echo 'bad: Permission denied (publickey).' >&2; exit 255;;\n\
              slow) exec sleep 30;; esac\n\
@@ -725,20 +726,26 @@ async fn local_doctor_reports_each_saved_hosts_link_and_ssh_login() {
     assert_eq!(run_doctor(&mut e).await, ExitCode::FAILURE);
     let out = lines(e);
     let hosts: Vec<&String> = out.iter().filter(|l| l[5..].starts_with("host ")).collect();
+    let hosts: Vec<String> = hosts.into_iter().cloned().collect();
+    let rt = dir.0.join("rt");
     assert_eq!(
         hosts,
         vec![
-            "warn host bad: the Link needs login; run `rowser host connect bad`",
-            "fail host bad: `ssh -o BatchMode=yes bad true` failed (exit status: 255): \
-             bad: Permission denied (publickey).",
-            "ok   host g14: the Link is connected",
-            "ok   host g14: `ssh -o BatchMode=yes g14 true` succeeds",
-            "warn host new: the daemon has no Link to new; run `rowser reload`",
-            "ok   host new: `ssh -o BatchMode=yes new true` succeeds",
-            "warn host old: the Link has a version mismatch; run `rowser remote install old`",
-            "ok   host old: `ssh -o BatchMode=yes old true` succeeds",
-            "warn host pi: the Link is connecting",
-            "ok   host pi: `ssh -o BatchMode=yes pi true` succeeds",
+            "warn host bad: the Link needs login; run `rowser host connect bad`".to_string(),
+            format!(
+                "fail host bad: {} failed (exit status: 255): \
+                 bad: Permission denied (publickey).",
+                shown(&rt, "bad")
+            ),
+            "ok   host g14: the Link is connected".to_string(),
+            format!("ok   host g14: {} succeeds", shown(&rt, "g14")),
+            "warn host new: the daemon has no Link to new; run `rowser reload`".to_string(),
+            format!("ok   host new: {} succeeds", shown(&rt, "new")),
+            "warn host old: the Link has a version mismatch; run `rowser remote install old`"
+                .to_string(),
+            format!("ok   host old: {} succeeds", shown(&rt, "old")),
+            "warn host pi: the Link is connecting".to_string(),
+            format!("ok   host pi: {} succeeds", shown(&rt, "pi")),
         ],
         "{out:?}"
     );
@@ -747,7 +754,6 @@ async fn local_doctor_reports_each_saved_hosts_link_and_ssh_login() {
     let mut args: Vec<&str> = args.lines().collect();
     args.sort();
     // The Link's own options, so a master from `rowser host connect` counts.
-    let rt = dir.0.join("rt");
     assert_eq!(
         args,
         ["bad", "g14", "new", "old", "pi"].map(|h| format!(
@@ -770,10 +776,21 @@ async fn local_doctor_without_a_daemon_says_each_host_has_no_link() {
         hosts,
         vec![
             "warn host g14: no Link; the daemon is not running",
-            "ok   host g14: `ssh -o BatchMode=yes g14 true` succeeds",
+            &format!(
+                "ok   host g14: {} succeeds",
+                shown(&dir.0.join("rt"), "g14")
+            ),
         ],
         "{out:?}"
     );
+}
+
+/// The ssh command that `rowser doctor` shows for `host`, as the spec gives it.
+fn shown(rt: &std::path::Path, host: &str) -> String {
+    format!(
+        "`ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=\"{}/cm-%C\" {host} true`",
+        rt.display()
+    )
 }
 
 #[tokio::test]
@@ -786,9 +803,10 @@ async fn an_ssh_login_that_does_not_answer_fails_after_the_time_limit() {
     assert!(start.elapsed() < std::time::Duration::from_secs(10));
     let out = lines(e);
     assert!(
-        out.contains(
-            &"fail host slow: `ssh -o BatchMode=yes slow true` failed: no answer in 1s".to_string()
-        ),
+        out.contains(&format!(
+            "fail host slow: {} failed: no answer in 1s",
+            shown(&dir.0.join("rt"), "slow")
+        )),
         "{out:?}"
     );
 }
@@ -801,10 +819,10 @@ async fn local_doctor_without_ssh_on_path_fails_for_each_saved_host() {
     assert_eq!(run_doctor(&mut e).await, ExitCode::FAILURE);
     let out = lines(e);
     assert!(
-        out.contains(
-            &"fail host g14: cannot run `ssh -o BatchMode=yes g14 true`: ssh is not on PATH"
-                .to_string()
-        ),
+        out.contains(&format!(
+            "fail host g14: cannot run {}: ssh is not on PATH",
+            shown(&dir.0.join("rt"), "g14")
+        )),
         "{out:?}"
     );
 }

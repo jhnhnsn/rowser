@@ -633,9 +633,9 @@ pub fn check_link_state(host: &str, links: Option<&[LinkInfo]>) -> Check {
     Check::new(status, format!("host {host}"), detail)
 }
 
-/// `ssh -o BatchMode=yes <host> true` must succeed, with the Link's own
-/// `ControlMaster=no` and `ControlPath` in `runtime_dir`, so a master from
-/// `rowser host connect` counts. `ssh` comes from `path`, with
+/// `ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=<runtime dir>/cm-%C
+/// <host> true` must succeed (the Link's own options, with `runtime_dir`), so a
+/// master from `rowser host connect` counts. The output shows this command. `ssh` comes from `path`, with
 /// `-o ConnectTimeout=10` too; it fails with "no answer" when it runs longer
 /// than `timeout`.
 pub fn check_ssh_login(
@@ -645,11 +645,18 @@ pub fn check_ssh_login(
     timeout: Duration,
 ) -> Check {
     let name = format!("host {host}");
-    let shown = format!("`ssh -o BatchMode=yes {host} true`");
+    let shown = |control_path: &str| {
+        format!("`ssh -o BatchMode=yes -o ControlMaster=no -o {control_path} {host} true`")
+    };
     let dir = match runtime_dir {
         Ok(d) => d,
-        Err(e) => return Check::new(Status::Fail, name, format!("cannot run {shown}: {e}")),
+        Err(e) => {
+            let shown = shown("ControlPath=<runtime dir>/cm-%C");
+            return Check::new(Status::Fail, name, format!("cannot run {shown}: {e}"));
+        }
     };
+    let control_path = crate::daemon::control_path_option(dir);
+    let shown = shown(&control_path);
     let Some(ssh) = path.and_then(|p| find_on_path(p, "ssh", |_| true)) else {
         return Check::new(
             Status::Fail,
@@ -664,7 +671,7 @@ pub fn check_ssh_login(
             "-o",
             "ControlMaster=no",
             "-o",
-            &crate::daemon::control_path_option(dir),
+            &control_path,
             "-o",
             "ConnectTimeout=10",
             host,

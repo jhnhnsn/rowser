@@ -305,7 +305,7 @@ route ─► config, routes, control
 daemon ─► protocol, remote_install
 host ─► config, control, protocol, remote_install, daemon (control_path_option)
 shim ─► protocol, discovery, detect
-doctor ─► config, browsers, control, discovery, protocol, platform, service, outpost, remote_install
+doctor ─► config, browsers, control, daemon, discovery, protocol, platform, service, outpost, remote_install
 remote_install ─► platform, control, protocol
 discovery ─► protocol
 ```
@@ -424,8 +424,9 @@ src/
   `ssh_timeout`. `run_doctor` runs the Local checks (`check_config`, `check_routes` over every
   browser Target with `Browsers::normalize`, `check_daemon` with
   `control::request_async(&Msg::Status)`, which also returns the Daemon's Links,
-  `check_service`, and for each Saved host `check_link_state` and `check_ssh_login`, the ssh
-  checks on one thread each) when a config file or the runtime directory exists, and the Remote
+  `check_service`, and for each Saved host `check_link_state` and `check_ssh_login` (through
+  the Link's `ControlPath`, from `daemon::control_path_option`), the ssh checks on one thread
+  each) when a config file or the runtime directory exists, and the Remote
   checks when the Shim's socket (`ROWSER_SOCKET`, else the Outpost socket) exists or `ssh` is
   set, or when neither side is found. A Daemon that does not answer is a warning. The Remote
   checks skip the default-browser checks when the no-default-browser marker exists, always run

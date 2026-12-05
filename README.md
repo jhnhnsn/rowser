@@ -233,10 +233,10 @@ On the local machine, `rowser doctor` checks that the config file parses (or pri
 line of the error), that the browser and Profile of each Route and of `[default]` exist (and
 where the request falls back if not), and that the daemon answers, with its version. For each
 Saved host it prints the Link state (with the fix for `needs login` and `version mismatch`) and
-whether `ssh -o BatchMode=yes <host> true` succeeds (it adds the Link's own `-o ControlMaster=no` and
-`-o ControlPath="<runtime dir>/cm-%C"`, so a master from `rowser host connect` counts, and
-`-o ConnectTimeout=10`; it runs the
-hosts at the same time, and fails with "no answer" after 15 seconds). With no daemon, each
+whether `ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath="<runtime dir>/cm-%C" <host> true`
+succeeds. These are the Link's own options, so a master from `rowser host connect` counts. It
+also adds `-o ConnectTimeout=10`, checks the hosts at the same time, and fails with "no answer"
+after 15 seconds. With no daemon, each
 Saved host warns `no Link; the daemon is not running`. It warns once when the file still has an
 `[unverified]` entry, which is ignored, and when the installed service still runs the daemon
 with the removed `--confirm-unverified` (run `rowser daemon install` again).
@@ -247,7 +247,7 @@ ok   routes: every browser Target is found
 ok   daemon: rowser 1.0.0 answers on /run/user/1000/rowser (protocol 2.0)
 ok   service: /home/me/.config/systemd/user/rowser.service
 ok   host g14: the Link is connected
-ok   host g14: `ssh -o BatchMode=yes g14 true` succeeds
+ok   host g14: `ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath="/run/user/1000/rowser/cm-%C" g14 true` succeeds
 ```
 
 `rowser doctor` exits 1 when any check is `fail`, and 0 when the checks are only `ok` and `warn`
