@@ -243,6 +243,42 @@ async fn the_newer_link_keeps_the_socket_when_the_older_one_drops() {
     assert!(older.opener.urls().is_empty());
 }
 
+/// The Daemon side of the newer Link stops answering (#88): the fake `ssh`
+/// keeps the Outpost's stdin open but stops the `cat` that feeds it. The
+/// Outpost gets no Pong, exits, and the older Link takes the next URL.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_outpost_whose_daemon_stops_answering_exits_and_the_other_link_gets_the_url() {
+    let remote = Remote::new();
+    let older = Local::start(&remote.outpost());
+    remote.wait_connected().await;
+    let first = remote.ino().unwrap();
+    let newer = Local::start_with(
+        &remote.outpost(),
+        "export ROWSER_TEST_OUTPOST_PING_MS=100,600\n\
+         { cat <&3 & echo $! > {pid}; wait; } 3<&0 | \"$@\"",
+    );
+    remote.wait_ino(|i| i.is_some() && i != Some(first)).await;
+    remote.wait_connected().await;
+
+    /// Kills the stopped `cat` at the end, also when the test fails.
+    struct KillOnDrop<'a>(&'a Local);
+    impl Drop for KillOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.signal(libc::SIGKILL);
+        }
+    }
+    newer.signal(libc::SIGSTOP);
+    let _kill = KillOnDrop(&newer);
+    let started = Instant::now();
+    remote.wait_ino(|i| i == Some(first)).await;
+    assert!(started.elapsed() < Duration::from_secs(5));
+    remote.wait_connected().await;
+    let e = Url::parse("https://example.com/e").unwrap();
+    remote.open(&e).await;
+    assert_eq!(older.opener.urls(), [e]);
+    assert!(newer.opener.urls().is_empty());
+}
+
 /// The names of the files in the Outpost socket folder, sorted.
 fn files(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)

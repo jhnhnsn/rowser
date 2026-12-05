@@ -62,6 +62,10 @@ rowser is a CLI; test it from the terminal.
   and so on, so wait for the Outpost socket to answer before you send a URL. Two Local
   machines (#80): run two Daemons with separate runtime dirs whose fake `ssh` set the same
   `ROWSER_TEST_OUTPOST_DIR`; see `tests/two_links.rs`.
+- Outpost ping (#88): the Outpost sends a ping every 15 s and exits when no Pong comes in 45 s.
+  The hidden `ROWSER_TEST_OUTPOST_PING_MS=<interval ms>,<timeout ms>` (set it in the fake `ssh`)
+  replaces both. To stop the Daemon side, run the Outpost behind a `cat` on its stdin and send
+  that `cat` SIGSTOP; kill it afterwards. See `tests/two_links.rs`.
 - `rowser host add|remove|list|connect` (#78) runs the `ssh` on `PATH`: put a fake `ssh` first on
   `PATH` that logs its arguments, prints a path and then a `rowser <version>` line for the find
   (`command -v rowser && rowser --version`; exit 1 for a missing rowser), exits 0 for `-N -f`

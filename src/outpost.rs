@@ -4,7 +4,8 @@
 //! (`yamux`, ADR 0010), listens on the Outpost socket, and relays each Shim
 //! connection to the Daemon as a new stream. It also holds the remote side
 //! of each Callback forward: it watches the Callback ports and dials them
-//! for each browser connection. It exits when stdio closes, which ends its
+//! for each browser connection. It exits when stdio closes, or when the
+//! Daemon does not answer its ping in time (`keepalive`), which ends its
 //! forwards.
 //!
 //! Several Outposts of one user (one per Local machine with a Link here)
@@ -15,6 +16,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixListener;
@@ -212,6 +214,79 @@ where
         _ = control => {}
         _ = driver => {}
         _ = repairs => {}
+        _ = keepalive(&opener, ping_timings()) => {
+            tracing::warn!("no Pong from the Daemon; the Link is dropped");
+        }
+    }
+}
+
+/// How often the Outpost sends a ping to the Daemon, and how long it waits
+/// for a Pong before it treats the Link as dropped (docs/spec.md, Outpost).
+const PING_INTERVAL: Duration = Duration::from_secs(15);
+const PING_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Hidden test hook: `<interval ms>,<timeout ms>` replaces the 15 s ping
+/// interval and the 45 s Pong timeout.
+pub const TEST_PING_VAR: &str = "ROWSER_TEST_OUTPOST_PING_MS";
+
+/// The ping interval and Pong timeout: the hidden test hook, else 15 s and 45 s.
+fn ping_timings() -> (Duration, Duration) {
+    crate::test_hooks::var_os(TEST_PING_VAR)
+        .and_then(|v| parse_ping_timings(v.to_str()?))
+        .unwrap_or((PING_INTERVAL, PING_TIMEOUT))
+}
+
+/// Reads `<interval ms>,<timeout ms>`, both above zero.
+fn parse_ping_timings(text: &str) -> Option<(Duration, Duration)> {
+    let (a, b) = text.split_once(',')?;
+    let a: u64 = a.trim().parse().ok().filter(|&n| n > 0)?;
+    let b: u64 = b.trim().parse().ok().filter(|&n| n > 0)?;
+    Some((Duration::from_millis(a), Duration::from_millis(b)))
+}
+
+/// Sends a ping to the Daemon every `interval` on one control stream, and
+/// returns when no Pong came for `timeout`. A Daemon that never answers the
+/// stream's handshake counts as no Pong too.
+async fn keepalive(opener: &mux::Opener, (interval, timeout): (Duration, Duration)) {
+    // A Mutex, not a Cell: the Outpost's future must stay Send.
+    let last_pong = std::sync::Mutex::new(tokio::time::Instant::now());
+    let last = || *last_pong.lock().unwrap_or_else(|e| e.into_inner());
+    let deadline = async {
+        loop {
+            let end = last() + timeout;
+            if tokio::time::Instant::now() >= end {
+                return;
+            }
+            tokio::time::sleep_until(end).await;
+        }
+    };
+    let pings = async {
+        let mut conn = match opener.open().await {
+            Ok(s) => match Conn::connect(s, Hello::current()).await {
+                Ok(c) => c,
+                Err(e) => return tracing::debug!("no ping stream: {e}"),
+            },
+            Err(e) => return tracing::debug!("no ping stream: {e}"),
+        };
+        loop {
+            if conn.send(&Msg::Ping).await.is_err() {
+                return;
+            }
+            match conn.recv().await {
+                Ok(Some(Msg::Pong { .. })) => {
+                    *last_pong.lock().unwrap_or_else(|e| e.into_inner()) =
+                        tokio::time::Instant::now();
+                }
+                _ => return,
+            }
+            tokio::time::sleep(interval).await;
+        }
+    };
+    tokio::select! {
+        _ = deadline => {}
+        // The stream broke: the driver ends the Outpost when stdio closes;
+        // until then, only the deadline can end the wait.
+        _ = async { pings.await; std::future::pending::<()>().await } => {}
     }
 }
 
@@ -480,5 +555,21 @@ pub fn outpost_main() -> ExitCode {
             eprintln!("rowser __outpost: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ping_hook_reads_interval_and_timeout_in_milliseconds() {
+        assert_eq!(
+            parse_ping_timings("100,600"),
+            Some((Duration::from_millis(100), Duration::from_millis(600)))
+        );
+        assert_eq!(parse_ping_timings("100"), None);
+        assert_eq!(parse_ping_timings("0,600"), None);
+        assert_eq!(parse_ping_timings("a,600"), None);
     }
 }
