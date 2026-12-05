@@ -120,7 +120,18 @@ fn run_inner(args: HostArgs, out: &mut impl Write) -> Result<(), String> {
             config::write(&file, &text)?;
             writeln!(out, "rowser: removed host {host}").map_err(io)?;
             let note = control::reload_note(args.runtime_dir.as_deref().map_err(String::clone));
-            writeln!(out, "{note}").map_err(io)
+            writeln!(out, "{note}").map_err(io)?;
+            // Stop a master that `host connect` started. An error (no
+            // master runs, or no ssh) does not stop the remove.
+            if let Ok(dir) = &args.runtime_dir {
+                let _ = Command::new("ssh")
+                    .args(exit_args(&host, dir))
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            Ok(())
         }
         HostAction::List => {
             let c = config::load(&file)?;
@@ -191,6 +202,18 @@ pub fn master_args(host: &str, runtime_dir: &Path) -> Vec<String> {
         crate::daemon::control_path_option(runtime_dir),
         "-N".into(),
         "-f".into(),
+        host.into(),
+    ]
+}
+
+/// The `ssh` arguments of `rowser host remove`: stop the master on
+/// rowser's own control path.
+pub fn exit_args(host: &str, runtime_dir: &Path) -> Vec<String> {
+    vec![
+        "-o".into(),
+        crate::daemon::control_path_option(runtime_dir),
+        "-O".into(),
+        "exit".into(),
         host.into(),
     ]
 }

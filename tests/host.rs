@@ -383,6 +383,21 @@ fn remove_and_list_work_without_a_daemon() {
     assert!(text(&out.stderr).contains("g14"));
 }
 
+#[test]
+fn remove_stops_the_master_and_succeeds_when_ssh_o_exit_fails() {
+    let w = World::new("hx");
+    w.write_config("[[host]]\nname = \"g14\"\nremote_path = \"/a\"\n");
+    // The fake ssh exits 1 on `-O exit`, as ssh does with no master.
+    let out = w.host(&["remove", "g14"], None);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(rowser::config::parse(&w.config()).unwrap().hosts.is_empty());
+    let cm = w.run_dir().join("cm-%C");
+    assert_eq!(
+        w.ssh_args(),
+        vec![format!("-o ControlPath=\"{}\" -O exit g14", cm.display())]
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn add_list_and_remove_with_a_running_daemon() {
     let w = World::new("hd");
