@@ -138,12 +138,14 @@ pub(super) fn ssh_args(host: &SavedHost, runtime_dir: &Path) -> Vec<String> {
 /// starts a new task to end a wait (`Reconnect`, or a changed entry).
 /// `retry_of`: the state of the Link before this task, when a wake or a
 /// network change started it; a try that ends in that state again shows no
-/// notification. A wake or a network change also ends a backoff wait.
+/// notification; once the Link connects, `retry_of` no longer applies. A
+/// wake or a network change during an attempt or a backoff wait ends that
+/// wait; one while the Link is connected does not shorten a later wait.
 pub(super) async fn supervise(
     inner: Arc<Inner>,
     host: SavedHost,
     link: LinkStatus,
-    retry_of: Option<LinkState>,
+    mut retry_of: Option<LinkState>,
 ) {
     let mut retry_now = inner.retry_now.subscribe();
     // One limit for all streams of this Saved host, across reconnections.
@@ -173,6 +175,12 @@ pub(super) async fn supervise(
             &mut order,
         )
         .await;
+        if connected {
+            // A new try that connects is over: later states notify again.
+            retry_of = None;
+            // A wake while connected must not end the next backoff wait.
+            retry_now.borrow_and_update();
+        }
         let state = after_exit(connected, status, &stderr);
         if state == LinkState::NeedsLogin {
             set_state(&link, state);

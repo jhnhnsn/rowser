@@ -258,6 +258,43 @@ async fn a_mismatch_gets_one_new_try_after_a_network_change_without_a_notificati
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_try_after_a_network_change_does_not_replace_a_newer_outpost() {
+    let w = World::start(Setup {
+        outpost_version: "99.0.0",
+        ..DEFAULT
+    });
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    w.addresses.set(&["192.0.2.7".parse().unwrap()]);
+    assert!(wait_until(|| w.attempts() >= 2).await, "{}", w.args());
+    w.wait_for_retries().await;
+    assert_eq!(w.installs(), 0, "{}", w.args());
+    assert_eq!(w.attempts(), 2, "{}", w.args());
+    assert_eq!(w.notifier.notices().len(), 1, "{:?}", w.notifier.notices());
+    assert!(w.status().contains("VersionMismatch"), "{}", w.status());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_try_whose_new_update_still_mismatches_notifies_again() {
+    // rowser is not at ~/.local/bin/rowser, where the install puts it.
+    let w = World::start(Setup {
+        old_path: "opt/rowser",
+        ..DEFAULT
+    });
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    assert_eq!(w.installs(), 1, "{}", w.args());
+    w.addresses.set(&["192.0.2.7".parse().unwrap()]);
+    assert!(
+        wait_until(|| w.notifier.notices().len() >= 2).await,
+        "{}",
+        w.args()
+    );
+    let notices = w.notifier.notices();
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!(notices[1].subject, mismatch(true));
+    assert_eq!(w.installs(), 2, "{}", w.args());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_newer_outpost_is_not_replaced_and_notifies_once() {
     // Another Local machine with a newer rowser installed this Outpost.
     let w = World::start(Setup {

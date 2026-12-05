@@ -533,11 +533,11 @@ async fn a_dropped_link_reconnects_after_the_backoff() {
 
 /// The first three runs fail, so the Link waits 1 s, 2 s, then 4 s. After
 /// the third run, `event` happens; the fourth run must start well within
-/// the 4 s wait, and no notification shows.
+/// the 4 s wait, and no notification shows. An event during the third run,
+/// before its wait starts, also ends that wait: the run did not connect.
 async fn backoff_ends_at_once_after(event: impl FnOnce(&World)) {
     let w = World::start("[ \"$(wc -l < \"$RUNS\")\" -le 3 ] && exit 1");
     assert!(wait_until(|| w.runs().len() >= 3).await, "{:?}", w.runs());
-    tokio::time::sleep(Duration::from_millis(200)).await;
     event(&w);
     w.wait_connected().await;
     let runs = w.runs();
@@ -580,15 +580,96 @@ async fn a_new_try_that_still_needs_login_tries_once_and_does_not_notify_again()
     assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
     w.addresses.set(&["192.0.2.7".parse().unwrap()]);
     assert!(wait_until(|| w.runs().len() >= 2).await, "{:?}", w.runs());
-    tokio::time::sleep(Duration::from_millis(3500)).await;
+    // The new try set the Link to connecting before its run; a Link in
+    // needs login has no task left, so no further try can come.
+    status_until(&w.dir.0, |o| o.contains("  g14  needs login  since ")).await;
     assert_eq!(w.runs().len(), 2, "{:?}", w.runs());
     assert_eq!(w.notifier.notices().len(), 1, "{:?}", w.notifier.notices());
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_try_that_connects_then_fails_the_login_notifies_again() {
+    // Run 1 fails the login; run 2 (after the wake) connects; later runs
+    // fail the login again.
+    let w = World::start(
+        "if [ \"$(wc -l < \"$RUNS\")\" -ne 2 ]; then\n\
+         echo 'g14: Permission denied (publickey).' >&2\nexit 255\nfi",
+    );
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    w.clock.wake(Duration::from_secs(600));
+    w.wait_connected().await;
+    let pid = pid_of(&w.dir.0, "g14");
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    assert!(
+        wait_until(|| w.notifier.notices().len() >= 2).await,
+        "{:?}",
+        w.notifier.notices()
+    );
+    let notices = w.notifier.notices();
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices
+        .iter()
+        .all(|n| matches!(n.subject, Subject::Link(LinkEvent::NeedsLogin))));
+    assert_eq!(w.runs().len(), 3, "{:?}", w.runs());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_while_connected_does_not_skip_a_later_backoff_wait() {
+    // Two Saved hosts: `pi` always fails the login, so its new try after
+    // the wake shows that the Daemon saw the wake; `g14` connects.
+    let dir = TmpDir::new("lw");
+    let clock = FakeClock::default();
+    let notifier = RecordingNotifier::default();
+    start_daemon_with(
+        &dir.0,
+        &format!(
+            "if [ \"$alias\" = pi ]; then\n\
+             echo x >> {pi}\n\
+             echo 'pi: Permission denied (publickey).' >&2\nexit 255\nfi\n\
+             date +%s.%N >> {g14}",
+            pi = dir.0.join("pi-runs").display(),
+            g14 = dir.0.join("g14-runs").display(),
+        ),
+        DaemonConfig {
+            hosts: vec![saved_host("g14"), saved_host("pi")],
+            ..DaemonConfig::default()
+        },
+        RecordingOpener::default(),
+        notifier.clone(),
+        clock.clone(),
+        FakeAddresses::default(),
+    );
+    let lines = |name: &str| {
+        std::fs::read_to_string(dir.0.join(name))
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    wait_connected(&socket_of(&dir.0, "g14")).await;
+    assert!(wait_until(|| !notifier.notices().is_empty()).await);
+    clock.wake(Duration::from_secs(600));
+    assert!(wait_until(|| lines("pi-runs").len() >= 2).await);
+    let killed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    unsafe { libc::kill(pid_of(&dir.0, "g14"), libc::SIGKILL) };
+    assert!(wait_until(|| lines("g14-runs").len() >= 2).await);
+    let runs: Vec<f64> = lines("g14-runs")
+        .iter()
+        .map(|l| l.parse().unwrap())
+        .collect();
+    // The next run waits the first backoff (1 s) after the drop.
+    assert!(runs[1] - killed >= 0.9, "killed {killed}, runs {runs:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_login_failure_needs_login_and_stops_retries() {
     let w = World::start("echo 'g14: Permission denied (publickey).' >&2\nexit 255");
-    tokio::time::sleep(Duration::from_millis(3500)).await;
+    // The Link task ends when it sets needs login: no further try can come.
+    status_until(&w.dir.0, |o| o.contains("  g14  needs login  since ")).await;
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
     assert_eq!(w.runs().len(), 1);
     let notices = w.notifier.notices();
     assert_eq!(notices.len(), 1);

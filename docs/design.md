@@ -188,7 +188,9 @@ one value.
   `Inner::retry_links_now` sends on a `watch` channel that ends each Link's backoff wait, and
   starts a new Link task for each Link in `NeedsLogin` or `VersionMismatch` (one new try, with
   one update try). That task gets the old state (`retry_of`): when it ends in the same state, it
-  shows no notification again (a mismatch after a new update still notifies).
+  shows no notification again (a mismatch after a new update still notifies); once the try
+  connects, `retry_of` is cleared, so a later drop to `NeedsLogin` notifies. When a Link
+  connects, it marks the `watch` value seen: a wake while connected does not end a later wait.
 - Link status (#78): each Link task shares a `LinkStatus` (`protocol::LinkInfo`: state, since,
   last connection, the Outpost's protocol version and rowser version from its `Pong`) with the
   control handler. `LinkState` is in

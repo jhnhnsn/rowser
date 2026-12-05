@@ -26,7 +26,9 @@ use tokio::net::UnixListener;
 use url::Url;
 
 use crate::browsers::{Browsers, Roots};
-use crate::protocol::{ActivityEntry, AnsweredBy, Conn, Hello, Msg, Outcome, RequestKind};
+use crate::protocol::{
+    ActivityEntry, AnsweredBy, Conn, Hello, LinkState, Msg, Outcome, RequestKind,
+};
 use crate::routes::{Resolved, Routes};
 use limit::Limit;
 pub use notifier::{DesktopNotifier, Dismiss, LinkEvent, Notice, Notifier, Subject};
@@ -373,11 +375,7 @@ impl Inner {
         for (name, l) in links.iter_mut() {
             let state = l.status.lock().unwrap_or_else(|e| e.into_inner()).state;
             if !l.task.is_finished()
-                || !matches!(
-                    state,
-                    crate::protocol::LinkState::NeedsLogin
-                        | crate::protocol::LinkState::VersionMismatch
-                )
+                || !matches!(state, LinkState::NeedsLogin | LinkState::VersionMismatch)
             {
                 continue;
             }
