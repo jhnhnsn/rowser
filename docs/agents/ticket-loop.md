@@ -120,7 +120,12 @@ trust, scheme allowlist, rate limit); any change to user-facing command or flag 
 
 ## Ship
 
-Each ticket: `git push origin main`, no publish step. A milestone ships at once: after its last
+Each ticket: `git push origin main`, no publish step. After each push, wait for the CI run of that
+commit (`gh run list --repo jhnhnsn/rowser --commit <sha>`, then `gh run watch <id> --repo
+jhnhnsn/rowser --exit-status`). A red run is a failed test of that ticket: read the failed log
+(`gh run view <id> --repo jhnhnsn/rowser --log-failed`), fix it in a fix commit, push, and wait
+again. A cause that passes on this machine but fails in CI is still the ticket's to fix (the CI
+runner's `/bin/sh` is dash). The ticket is shipped only when its CI run is green. A milestone ships at once: after its last
 ticket the user tags it (`v0.1.0`, then `v1.0.0`) and the release workflow (#12) builds binaries. Reserving the
 crates.io name needs the user's token: `ready-for-human`.
 
