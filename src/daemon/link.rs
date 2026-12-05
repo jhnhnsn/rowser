@@ -1,5 +1,6 @@
 //! Links: one supervised `ssh … __outpost` process per Saved host (ADR 0009).
 
+use std::cmp::Ordering;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -151,8 +152,18 @@ pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStat
     loop {
         tracing::debug!("link {}: {:?}", host.name, LinkState::Connecting);
         set_state(&link, LinkState::Connecting);
-        let (connected, status, stderr) =
-            connect_once(&inner, &host, &limit, &mut backoff, &link, &mut updated).await;
+        // On a version mismatch: the Outpost's major version against ours.
+        let mut order: Option<Ordering> = None;
+        let (connected, status, stderr) = connect_once(
+            &inner,
+            &host,
+            &limit,
+            &mut backoff,
+            &link,
+            &mut updated,
+            &mut order,
+        )
+        .await;
         let state = after_exit(connected, status, &stderr);
         if state == LinkState::NeedsLogin {
             set_state(&link, state);
@@ -174,8 +185,9 @@ pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStat
             tokio::time::sleep(wait).await;
             continue;
         }
-        // Never replace a newer Outpost: another Local machine installed it.
-        if host.auto_update && !update_tried && !is_outpost_newer(outpost.as_deref()) {
+        // Update only an older Outpost; never replace a newer one: another
+        // Local machine installed it.
+        if host.auto_update && !update_tried && order == Some(Ordering::Less) {
             update_tried = true;
             match update(&inner, &host).await {
                 Ok(()) => {
@@ -196,6 +208,7 @@ pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStat
             LinkEvent::VersionMismatch {
                 outpost,
                 after_update,
+                outpost_newer: order == Some(Ordering::Greater),
             },
         );
         return;
@@ -225,14 +238,12 @@ pub(super) fn is_version_mismatch(outpost: Option<&str>) -> bool {
     outpost.is_some_and(|v| major(v.trim()) != major(env!("CARGO_PKG_VERSION")))
 }
 
-/// True when the Outpost's rowser has a newer major version than this
-/// build. An Outpost that gives no version, or no number, is not newer.
-pub(super) fn is_outpost_newer(outpost: Option<&str>) -> bool {
+/// How the Outpost's rowser major version compares with this build's, or
+/// `None` when the Outpost gives no version, or no number.
+pub(super) fn outpost_order(outpost: Option<&str>) -> Option<Ordering> {
     let number = |v: &str| major(v.trim()).parse::<u64>().ok();
-    match (outpost.and_then(number), number(env!("CARGO_PKG_VERSION"))) {
-        (Some(o), Some(local)) => o > local,
-        _ => false,
-    }
+    let local = number(env!("CARGO_PKG_VERSION"))?;
+    Some(outpost.and_then(number)?.cmp(&local))
 }
 
 /// The automatic update: the remote install of this version on `host`,
@@ -264,7 +275,9 @@ async fn update(inner: &Arc<Inner>, host: &SavedHost) -> Result<(), String> {
 /// Runs one `ssh` process until it ends. Returns whether the Outpost
 /// answered, the exit status of `ssh` (`None` when it was killed), and its
 /// stderr. When the Link connects and `updated` holds a version, it shows
-/// the "updated" notification and clears `updated`.
+/// the "updated" notification and clears `updated`. On a version mismatch
+/// it sets `order`: the Outpost's major version against this build's, from
+/// the protocol hello or the rowser version.
 async fn connect_once(
     inner: &Arc<Inner>,
     host: &SavedHost,
@@ -272,6 +285,7 @@ async fn connect_once(
     backoff: &mut Backoff,
     link: &LinkStatus,
     updated: &mut Option<String>,
+    order: &mut Option<Ordering>,
 ) -> (bool, Option<i32>, String) {
     if inner.config.link_dir.as_os_str().is_empty() {
         return (false, None, "no runtime directory for the Link".into());
@@ -311,6 +325,14 @@ async fn connect_once(
             Ok(c) => c,
             Err(e @ Error::VersionMismatch { .. }) => {
                 tracing::warn!("link {}: {e}", host.name);
+                if let Error::VersionMismatch { local, remote } = e {
+                    // A new rowser major usually has a new protocol major.
+                    *order = Some(remote.major().cmp(&local.major()));
+                }
+                // The Pong never came: an old rowser version is stale.
+                link.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .outpost_rowser_version = None;
                 set_state(link, LinkState::VersionMismatch);
                 return None;
             }
@@ -351,6 +373,7 @@ async fn connect_once(
                     rowser_version.as_deref().unwrap_or("-"),
                     env!("CARGO_PKG_VERSION")
                 );
+                *order = outpost_order(rowser_version.as_deref());
                 link.lock().unwrap_or_else(|e| e.into_inner()).outpost_rowser_version =
                     rowser_version;
                 set_state(link, LinkState::VersionMismatch);
@@ -418,13 +441,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_newer_major_version_is_a_newer_outpost() {
-        assert!(is_outpost_newer(Some("2.0.0")));
-        assert!(is_outpost_newer(Some("10.0.0")));
-        assert!(!is_outpost_newer(Some("0.9.0")));
-        assert!(!is_outpost_newer(Some("1.4.2")));
-        assert!(!is_outpost_newer(Some("x.0.0")));
-        assert!(!is_outpost_newer(None));
+    fn the_outpost_order_compares_major_versions() {
+        // This build is 1.x.
+        assert_eq!(outpost_order(Some("2.0.0")), Some(Ordering::Greater));
+        assert_eq!(outpost_order(Some("10.0.0")), Some(Ordering::Greater));
+        assert_eq!(outpost_order(Some("0.9.0")), Some(Ordering::Less));
+        assert_eq!(outpost_order(Some("1.4.2")), Some(Ordering::Equal));
+        assert_eq!(outpost_order(Some("x.0.0")), None);
+        assert_eq!(outpost_order(None), None);
     }
 
     #[test]

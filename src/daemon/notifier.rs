@@ -34,9 +34,12 @@ pub enum LinkEvent {
     /// The Outpost on the host has another major version: `outpost` is its
     /// rowser version, if it gave one. `after_update`: the automatic update
     /// ran, but rowser at `remote_path` still has that version.
+    /// `outpost_newer`: the Outpost has a newer major version than this
+    /// build, so only an update of the local rowser ends the mismatch.
     VersionMismatch {
         outpost: Option<String>,
         after_update: bool,
+        outpost_newer: bool,
     },
     /// The Daemon updated rowser on the host to `version`.
     Updated { version: String },
@@ -112,10 +115,14 @@ impl Notice {
             Subject::Link(LinkEvent::VersionMismatch {
                 outpost,
                 after_update,
+                outpost_newer,
             }) => {
                 // After an update, rowser at `remote_path` is not the one the
-                // install wrote: `host add` saves the new path.
-                let fix = if *after_update {
+                // install wrote: `host add` saves the new path. A newer
+                // Outpost must not get this older rowser installed over it.
+                let fix = if *outpost_newer {
+                    "update rowser on this machine".to_string()
+                } else if *after_update {
                     format!("the update did not replace it; run \"rowser host add {host}\"")
                 } else {
                     format!("run \"rowser remote install {host}\"")

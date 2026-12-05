@@ -81,7 +81,8 @@ rowser is a CLI; test it from the terminal.
   remote install item. `host add` reads `rowser <version>` on the line after the path. The hidden
   `ROWSER_TEST_OUTPOST_VERSION=<v>` makes `rowser __outpost` give `<v>` in its `Pong`: a fake
   older Outpost is a script `~/.local/bin/rowser` (temp HOME) that sets it and execs the real
-  build. See `tests/update.rs`.
+  build. The hidden `ROWSER_TEST_OUTPOST_PROTOCOL=<major>` makes it give that protocol major in
+  its hello to the Daemon (a protocol version mismatch before any `Pong`). See `tests/update.rs`.
 - `rowser daemon install|uninstall` writes the unit under `$XDG_CONFIG_HOME/systemd/user/` and
   runs the `systemctl` on `PATH`: set `XDG_CONFIG_HOME` to a temp dir and put a fake `systemctl`
   script first on `PATH` that records its arguments. Never touch the real user units. Check that

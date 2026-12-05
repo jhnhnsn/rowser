@@ -32,6 +32,8 @@ struct Setup {
     build_ok: bool,
     /// The rowser version the Outpost on the host gives.
     outpost_version: &'static str,
+    /// The protocol major version the Outpost's hello gives, if not this build's.
+    protocol_major: Option<u32>,
 }
 
 const DEFAULT: Setup = Setup {
@@ -39,6 +41,7 @@ const DEFAULT: Setup = Setup {
     old_path: ".local/bin/rowser",
     build_ok: true,
     outpost_version: "0.9.0",
+    protocol_major: None,
 };
 
 struct World {
@@ -53,10 +56,14 @@ impl World {
         let remote = d.join("remote");
         let old = remote.join(setup.old_path);
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        let protocol = setup
+            .protocol_major
+            .map(|m| format!("ROWSER_TEST_OUTPOST_PROTOCOL={m} "))
+            .unwrap_or_default();
         write_script(
             &old,
             &format!(
-                "ROWSER_TEST_OUTPOST_VERSION={} exec {ROWSER} \"$@\"",
+                "{protocol}ROWSER_TEST_OUTPOST_VERSION={} exec {ROWSER} \"$@\"",
                 setup.outpost_version
             ),
         );
@@ -158,6 +165,7 @@ fn mismatch(after_update: bool) -> Subject {
     Subject::Link(LinkEvent::VersionMismatch {
         outpost: Some("0.9.0".into()),
         after_update,
+        outpost_newer: false,
     })
 }
 
@@ -241,9 +249,57 @@ async fn a_newer_outpost_is_not_replaced_and_notifies_once() {
         Subject::Link(LinkEvent::VersionMismatch {
             outpost: Some("99.0.0".into()),
             after_update: false,
+            outpost_newer: true,
+        })
+    );
+    // An install would put the older rowser over it: update rowser here.
+    let body = notices[0].body();
+    assert!(body.contains("update rowser on this machine"), "{body}");
+    assert!(!body.contains("rowser remote install"), "{body}");
+    assert!(w.status().contains("VersionMismatch"), "{}", w.status());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_outpost_of_a_newer_protocol_major_is_not_replaced() {
+    // A newer rowser major usually speaks a newer protocol major: the hello
+    // fails before the Pong gives the rowser version.
+    let w = World::start(Setup {
+        outpost_version: "99.0.0",
+        protocol_major: Some(99),
+        ..DEFAULT
+    });
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    w.wait_for_retries().await;
+    assert_eq!(w.installs(), 0, "{}", w.args());
+    assert_eq!(w.attempts(), 1, "{}", w.args());
+    let notices = w.notifier.notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0].subject,
+        Subject::Link(LinkEvent::VersionMismatch {
+            outpost: None,
+            after_update: false,
+            outpost_newer: true,
         })
     );
     assert!(w.status().contains("VersionMismatch"), "{}", w.status());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_outpost_of_an_older_protocol_major_is_updated() {
+    let w = World::start(Setup {
+        protocol_major: Some(1),
+        ..DEFAULT
+    });
+    let version = env!("CARGO_PKG_VERSION");
+    let want = format!("outpost_rowser_version: Some(\"{version}\")");
+    let connected = wait_until(|| {
+        let s = w.status();
+        s.contains("Connected") && s.contains(&want)
+    })
+    .await;
+    assert!(connected, "{}", w.status());
+    assert_eq!(w.installs(), 1, "{}", w.args());
 }
 
 #[tokio::test(flavor = "multi_thread")]

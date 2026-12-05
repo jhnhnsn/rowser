@@ -495,9 +495,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
     /// Reads the peer's hello and replies with ours, even on a major mismatch
     /// so that the peer can report it too.
     pub async fn accept(stream: S) -> Result<(Conn<S>, Hello)> {
+        Conn::accept_with(stream, Hello::current()).await
+    }
+
+    /// [`Conn::accept`] that replies with `hello`. Use another hello only to
+    /// test version mismatches.
+    pub async fn accept_with(stream: S, hello: Hello) -> Result<(Conn<S>, Hello)> {
         let mut conn = Conn::new(stream);
         let peer: Hello = conn.read().await?.ok_or(Error::Closed)?;
-        conn.write(&Hello::current()).await?;
+        conn.write(&hello).await?;
         require_same_major(VERSION, peer.version)?;
         conn.peer = peer.version;
         Ok((conn, peer))

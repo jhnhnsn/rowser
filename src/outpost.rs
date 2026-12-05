@@ -36,6 +36,19 @@ pub const TEST_DIR_VAR: &str = "ROWSER_TEST_OUTPOST_DIR";
 /// so a test can play an older Outpost.
 pub const TEST_VERSION_VAR: &str = "ROWSER_TEST_OUTPOST_VERSION";
 
+/// Hidden test hook: the protocol major version the Outpost gives in its
+/// hello to the Daemon, so a test can play an Outpost of another protocol.
+pub const TEST_PROTOCOL_VAR: &str = "ROWSER_TEST_OUTPOST_PROTOCOL";
+
+/// The hello the Outpost gives the Daemon: this build's, or the test hook's.
+fn control_hello() -> Hello {
+    crate::test_hooks::var_os(TEST_PROTOCOL_VAR)
+        .and_then(|v| v.into_string().ok())
+        .and_then(|v| v.parse::<u32>().ok())
+        .map(|major| Hello::with_version(crate::protocol::Version::new(major, 0)))
+        .unwrap_or_else(Hello::current)
+}
+
 pub(crate) fn euid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
@@ -473,7 +486,7 @@ fn error_reply(text: impl Into<String>) -> Msg {
 /// A Daemon-to-Outpost stream: answers `Ping`, watches the ports of a
 /// Callback forward (`Watch`), or relays one browser connection (`Dial`).
 async fn answer_control(stream: mux::Stream) -> crate::protocol::Result<()> {
-    let (mut conn, _) = Conn::accept(stream).await?;
+    let (mut conn, _) = Conn::accept_with(stream, control_hello()).await?;
     while let Some(msg) = conn.recv().await? {
         let reply = match msg {
             Msg::Ping => Msg::Pong {
