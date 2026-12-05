@@ -71,6 +71,11 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- `rowser remote install --no-default-browser`, and `rowser host add --no-default-browser` on a
+  host that already has this version, now remove what an earlier full install set up there: the
+  browser symlinks to rowser, `rowser.desktop`, its `http` and `https` defaults, and rowser's
+  `environment.d` file. A host with its own desktop then keeps its URLs. Files that are not
+  rowser's stay. ([#90](https://github.com/jhnhnsn/rowser/issues/90))
 - With `auto_update = true`, the Daemon updates a Saved host only when its own rowser has a newer
   major version than the host's. When the host has a newer one, the Daemon shows the version
   mismatch notification once and tells you to update rowser on this machine, so two Local
