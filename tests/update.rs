@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::TmpDir;
 use rowser::config::SavedHost;
-use rowser::daemon::testing::{RecordingNotifier, RecordingOpener};
+use rowser::daemon::testing::{FakeAddresses, FakeClock, RecordingNotifier, RecordingOpener};
 use rowser::daemon::{bind_sockets, Daemon, DaemonConfig, LinkEvent, Subject};
 use rowser::protocol::Msg;
 use script::write_script;
@@ -47,6 +47,7 @@ const DEFAULT: Setup = Setup {
 struct World {
     dir: TmpDir,
     notifier: RecordingNotifier,
+    addresses: FakeAddresses,
 }
 
 impl World {
@@ -110,10 +111,20 @@ impl World {
             update_local_build: Some(build),
             ..DaemonConfig::default()
         };
+        let config = DaemonConfig {
+            wake_check: Duration::from_millis(20),
+            ..config
+        };
         let notifier = RecordingNotifier::default();
-        let daemon = Daemon::new(config, RecordingOpener::default(), notifier.clone());
+        let addresses = FakeAddresses::default();
+        let daemon = Daemon::new(config, RecordingOpener::default(), notifier.clone())
+            .with_wake_sources(FakeClock::default(), addresses.clone());
         tokio::spawn(daemon.serve(control));
-        World { dir, notifier }
+        World {
+            dir,
+            notifier,
+            addresses,
+        }
     }
 
     fn args(&self) -> String {
@@ -228,6 +239,21 @@ async fn a_mismatch_without_auto_update_notifies_once_and_stops_retries() {
         notices[0].body()
     );
     assert_eq!(w.installs(), 0);
+    assert!(w.status().contains("VersionMismatch"), "{}", w.status());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mismatch_gets_one_new_try_after_a_network_change_without_a_notification() {
+    let w = World::start(Setup {
+        auto_update: false,
+        ..DEFAULT
+    });
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    w.addresses.set(&["192.0.2.7".parse().unwrap()]);
+    assert!(wait_until(|| w.attempts() >= 2).await, "{}", w.args());
+    w.wait_for_retries().await;
+    assert_eq!(w.attempts(), 2, "{}", w.args());
+    assert_eq!(w.notifier.notices().len(), 1, "{:?}", w.notifier.notices());
     assert!(w.status().contains("VersionMismatch"), "{}", w.status());
 }
 

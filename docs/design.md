@@ -23,7 +23,8 @@ src/
     limit.rs         internal: rate limit for each Saved host
     confirm.rs       internal: `--confirm-hosts` matching and the confirmation timeout
     link.rs          internal: one Link for each Saved host (ssh child, backoff, Link state)
-    testing.rs       test adapters for the Opener and Notifier ports
+    wake.rs          internal: the wake check (Clock and AddressSource ports, getifaddrs)
+    testing.rs       test adapters for the Opener, Notifier, Clock and AddressSource ports
   shim/              `rowser open`, `rowser forward`
   mux.rs             yamux over one byte pipe (the Link); the Daemon is the client side
   outpost.rs         `rowser __outpost` on a Saved host: the Outpost socket, its relay, and the
@@ -146,9 +147,12 @@ Ports (each has a production adapter and a test adapter, so both seams are real)
 | --- | --- | --- |
 | `Opener::open(&Url) -> Result<()>` | `CommandOpener` (`--open-command` template; `xdg-open` / `open`) | records URLs |
 | `Notifier::notify(Notice)` / `Notifier::confirm(Notice, &Dismiss) -> bool` | `DesktopNotifier` (notify-rust off macOS; osascript notices and dialog on macOS) | records notices, scripted answers |
+| `Clock::wall() -> SystemTime` / `Clock::monotonic() -> Instant` (wake check only) | `SystemClock` | `FakeClock` (stands still; `wake(d)` moves the wall clock only) |
+| `AddressSource::addresses() -> BTreeSet<IpAddr>` (wake check only) | `Interfaces` (`getifaddrs` through libc, Linux and macOS) | `FakeAddresses` (`set`) |
 
-Time is **not** a port: tests use tokio's paused clock (`start_paused`). Paths and ports are
-plain config values.
+`Daemon::with_wake_sources(clock, addresses) -> Daemon` replaces the two wake-check adapters
+(#92). Elsewhere time is **not** a port: tests use tokio's paused clock (`start_paused`). Paths
+and ports are plain config values; `DaemonConfig::wake_check` (5 s) is the check interval.
 
 ### Links: `mux`, `outpost`, `daemon/link` (#77)
 
@@ -178,6 +182,13 @@ one value.
   `rowser __outpost:` line) sets `NeedsLogin`, shows one notice and stops retries.
   Requests from a Link carry the Host alias and share one rate limit for each Saved host.
   `serve` and a reload call `sync_links` to add or remove Links.
+- Wake check (#92, `daemon/wake`): `serve` runs a task that, every `wake_check`, compares the
+  `Clock` and the `AddressSource` with the last check. A wake is the wall clock moving more than
+  10 s past the monotonic clock; a network change is another address set. On either,
+  `Inner::retry_links_now` sends on a `watch` channel that ends each Link's backoff wait, and
+  starts a new Link task for each Link in `NeedsLogin` or `VersionMismatch` (one new try, with
+  one update try). That task gets the old state (`retry_of`): when it ends in the same state, it
+  shows no notification again (a mismatch after a new update still notifies).
 - Link status (#78): each Link task shares a `LinkStatus` (`protocol::LinkInfo`: state, since,
   last connection, the Outpost's protocol version and rowser version from its `Pong`) with the
   control handler. `LinkState` is in

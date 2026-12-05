@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 use common::TmpDir;
 use rowser::config::SavedHost;
 use rowser::control::run_reload;
-use rowser::daemon::testing::{Answer, RecordingNotifier, RecordingOpener, ScriptedNotifier};
+use rowser::daemon::testing::{
+    Answer, FakeAddresses, FakeClock, RecordingNotifier, RecordingOpener, ScriptedNotifier,
+};
 use rowser::daemon::{bind_sockets, Daemon, DaemonConfig, LinkEvent, Notifier, Subject};
 use rowser::detect::Procfs;
 use rowser::protocol::{Conn, Error, Hello, Version};
@@ -30,6 +32,8 @@ struct World {
     dir: TmpDir,
     opener: RecordingOpener,
     notifier: RecordingNotifier,
+    clock: FakeClock,
+    addresses: FakeAddresses,
 }
 
 /// The Saved host `name`, whose `remote_path` is this rowser binary.
@@ -79,14 +83,37 @@ fn start_daemon(
     opener: RecordingOpener,
     notifier: impl Notifier,
 ) {
+    start_daemon_with(
+        dir,
+        body,
+        config,
+        opener,
+        notifier,
+        FakeClock::default(),
+        FakeAddresses::default(),
+    );
+}
+
+/// `start_daemon`, with `clock` and `addresses` for the wake check, which
+/// runs every 20 ms.
+fn start_daemon_with(
+    dir: &Path,
+    body: &str,
+    config: DaemonConfig,
+    opener: RecordingOpener,
+    notifier: impl Notifier,
+    clock: FakeClock,
+    addresses: FakeAddresses,
+) {
     let ssh = fake_ssh(dir, body);
     let control = bind_sockets(&dir.join("run")).unwrap();
     let config = DaemonConfig {
         ssh,
         link_dir: dir.join("run"),
+        wake_check: Duration::from_millis(20),
         ..config
     };
-    let daemon = Daemon::new(config, opener, notifier);
+    let daemon = Daemon::new(config, opener, notifier).with_wake_sources(clock, addresses);
     tokio::spawn(daemon.serve(control));
 }
 
@@ -109,11 +136,23 @@ impl World {
         let dir = TmpDir::new("l");
         let opener = RecordingOpener::default();
         let notifier = RecordingNotifier::default();
-        start_daemon(&dir.0, body, config, opener.clone(), notifier.clone());
+        let clock = FakeClock::default();
+        let addresses = FakeAddresses::default();
+        start_daemon_with(
+            &dir.0,
+            body,
+            config,
+            opener.clone(),
+            notifier.clone(),
+            clock.clone(),
+            addresses.clone(),
+        );
         World {
             dir,
             opener,
             notifier,
+            clock,
+            addresses,
         }
     }
 
@@ -490,6 +529,60 @@ async fn a_dropped_link_reconnects_after_the_backoff() {
     w.wait_connected().await;
     let url = Url::parse("https://example.com/again").unwrap();
     assert_eq!(run_open(&url, &mut w.shim()).await, ExitCode::SUCCESS);
+}
+
+/// The first three runs fail, so the Link waits 1 s, 2 s, then 4 s. After
+/// the third run, `event` happens; the fourth run must start well within
+/// the 4 s wait, and no notification shows.
+async fn backoff_ends_at_once_after(event: impl FnOnce(&World)) {
+    let w = World::start("[ \"$(wc -l < \"$RUNS\")\" -le 3 ] && exit 1");
+    assert!(wait_until(|| w.runs().len() >= 3).await, "{:?}", w.runs());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    event(&w);
+    w.wait_connected().await;
+    let runs = w.runs();
+    assert_eq!(runs.len(), 4, "{runs:?}");
+    assert!(runs[3] - runs[2] < 2.0, "{runs:?}");
+    assert!(
+        w.notifier.notices().is_empty(),
+        "{:?}",
+        w.notifier.notices()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_in_backoff_connects_at_once_after_a_wake() {
+    backoff_ends_at_once_after(|w| w.clock.wake(Duration::from_secs(600))).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_in_backoff_connects_at_once_after_a_network_change() {
+    backoff_ends_at_once_after(|w| w.addresses.set(&["192.0.2.7".parse().unwrap()])).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_in_needs_login_gets_one_new_try_after_a_wake() {
+    // The first run fails the login; the next one logs in.
+    let w = World::start(
+        "if [ \"$(wc -l < \"$RUNS\")\" -le 1 ]; then\n\
+         echo 'g14: Permission denied (publickey).' >&2\nexit 255\nfi",
+    );
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    w.clock.wake(Duration::from_secs(600));
+    w.wait_connected().await;
+    assert_eq!(w.runs().len(), 2, "{:?}", w.runs());
+    assert_eq!(w.notifier.notices().len(), 1, "{:?}", w.notifier.notices());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_try_that_still_needs_login_tries_once_and_does_not_notify_again() {
+    let w = World::start("echo 'g14: Permission denied (publickey).' >&2\nexit 255");
+    assert!(wait_until(|| !w.notifier.notices().is_empty()).await);
+    w.addresses.set(&["192.0.2.7".parse().unwrap()]);
+    assert!(wait_until(|| w.runs().len() >= 2).await, "{:?}", w.runs());
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    assert_eq!(w.runs().len(), 2, "{:?}", w.runs());
+    assert_eq!(w.notifier.notices().len(), 1, "{:?}", w.notifier.notices());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -136,7 +136,16 @@ pub(super) fn ssh_args(host: &SavedHost, runtime_dir: &Path) -> Vec<String> {
 /// Keeps the Link to `host` open until it needs a login or waits in
 /// version mismatch. The caller aborts the task to close the Link, and
 /// starts a new task to end a wait (`Reconnect`, or a changed entry).
-pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStatus) {
+/// `retry_of`: the state of the Link before this task, when a wake or a
+/// network change started it; a try that ends in that state again shows no
+/// notification. A wake or a network change also ends a backoff wait.
+pub(super) async fn supervise(
+    inner: Arc<Inner>,
+    host: SavedHost,
+    link: LinkStatus,
+    retry_of: Option<LinkState>,
+) {
+    let mut retry_now = inner.retry_now.subscribe();
     // One limit for all streams of this Saved host, across reconnections.
     let limit = Arc::new(Mutex::new(Limit::new(
         inner.config.rate_max,
@@ -168,7 +177,9 @@ pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStat
         if state == LinkState::NeedsLogin {
             set_state(&link, state);
             tracing::warn!("link {}: needs login: {}", host.name, stderr.trim());
-            notify(&inner, &host, LinkEvent::NeedsLogin);
+            if retry_of != Some(LinkState::NeedsLogin) {
+                notify(&inner, &host, LinkEvent::NeedsLogin);
+            }
             return;
         }
         if !stderr.trim().is_empty() {
@@ -182,7 +193,12 @@ pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStat
             set_state(&link, LinkState::Connecting);
             let wait = backoff.next();
             tracing::debug!("link {}: dropped; next attempt in {wait:?}", host.name);
-            tokio::time::sleep(wait).await;
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = retry_now.changed() => {
+                    tracing::debug!("link {}: backoff ended by a wake or a network change", host.name);
+                }
+            }
             continue;
         }
         // Update only an older Outpost; never replace a newer one: another
@@ -202,6 +218,9 @@ pub(super) async fn supervise(inner: Arc<Inner>, host: SavedHost, link: LinkStat
         }
         // Wait: no more attempts, as each one starts an Outpost on the host.
         let after_update = updated.take().is_some();
+        if retry_of == Some(LinkState::VersionMismatch) && !after_update {
+            return;
+        }
         notify(
             &inner,
             &host,

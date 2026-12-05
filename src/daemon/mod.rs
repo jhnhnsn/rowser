@@ -12,6 +12,7 @@ mod opener;
 mod pending;
 #[doc(hidden)]
 pub mod testing;
+mod wake;
 
 use std::io;
 use std::net::IpAddr;
@@ -30,6 +31,7 @@ use crate::routes::{Resolved, Routes};
 use limit::Limit;
 pub use notifier::{DesktopNotifier, Dismiss, LinkEvent, Notice, Notifier, Subject};
 pub use opener::{CommandOpener, Opener};
+pub use wake::{AddressSource, Clock, Interfaces, SystemClock};
 
 pub use crate::protocol::CONTROL_SOCKET;
 
@@ -69,6 +71,8 @@ pub struct DaemonConfig {
     /// The start-up config file has an `[unverified]` entry, so a reload
     /// that still has it does not warn again.
     pub has_unverified: bool,
+    /// How often the Daemon checks for a wake or a network change.
+    pub wake_check: Duration,
 }
 
 impl Default for DaemonConfig {
@@ -90,6 +94,7 @@ impl Default for DaemonConfig {
             link_dir: PathBuf::new(),
             update_local_build: None,
             has_unverified: false,
+            wake_check: Duration::from_secs(5),
         }
     }
 }
@@ -114,6 +119,8 @@ pub(crate) type BoxStream = Box<dyn AsyncStream>;
 
 pub struct Daemon {
     inner: Arc<Inner>,
+    clock: Arc<dyn Clock>,
+    addresses: Arc<dyn AddressSource>,
 }
 
 /// What a valid `rowser reload` replaces, as one value (ADR 0007).
@@ -147,6 +154,9 @@ struct Inner {
     links: Mutex<std::collections::HashMap<String, RunningLink>>,
     /// This value, so a reload can start Link tasks that hold it.
     me: std::sync::Weak<Inner>,
+    /// Changes after a wake or a network change: a Link in backoff stops
+    /// its wait.
+    retry_now: tokio::sync::watch::Sender<()>,
 }
 
 /// One Link task and what it shares with `rowser status`.
@@ -186,8 +196,19 @@ impl Daemon {
                 activity: Arc::default(),
                 pause: Mutex::default(),
                 pending: Arc::default(),
+                retry_now: tokio::sync::watch::Sender::new(()),
             }),
+            clock: Arc::new(SystemClock),
+            addresses: Arc::new(Interfaces),
         }
+    }
+
+    /// Uses `clock` and `addresses` for the wake check in place of the
+    /// real clocks and `getifaddrs`. A seam for tests.
+    pub fn with_wake_sources(mut self, clock: impl Clock, addresses: impl AddressSource) -> Daemon {
+        self.clock = Arc::new(clock);
+        self.addresses = Arc::new(addresses);
+        self
     }
 
     /// Opens a Link to each Saved host, and accepts connections on the
@@ -207,6 +228,19 @@ impl Daemon {
         test_links: Vec<(String, UnixListener)>,
     ) -> io::Result<()> {
         self.inner.sync_links(self.inner.config.hosts.clone());
+        let me = Arc::downgrade(&self.inner);
+        let watcher = tokio::spawn(wake::watch(
+            self.clock.clone(),
+            self.addresses.clone(),
+            self.inner.config.wake_check,
+            move || {
+                if let Some(inner) = me.upgrade() {
+                    inner.retry_links_now();
+                }
+            },
+        ));
+        // The check ends with `serve`.
+        let _watcher = AbortOnDrop(watcher.abort_handle());
         for (alias, listener) in test_links {
             let inner = self.inner.clone();
             let limit = inner.new_limit();
@@ -235,6 +269,15 @@ impl Daemon {
                 }
             });
         }
+    }
+}
+
+/// Aborts a task when dropped.
+struct AbortOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -285,7 +328,12 @@ impl Inner {
                 continue;
             }
             let status = link::new_status(&host.name);
-            let task = tokio::spawn(link::supervise(me.clone(), host.clone(), status.clone()));
+            let task = tokio::spawn(link::supervise(
+                me.clone(),
+                host.clone(),
+                status.clone(),
+                None,
+            ));
             links.insert(
                 host.name.clone(),
                 RunningLink {
@@ -309,9 +357,39 @@ impl Inner {
         };
         l.task.abort();
         tracing::info!("link {name}: connecting again");
-        let task = tokio::spawn(link::supervise(me, l.host.clone(), l.status.clone()));
+        let task = tokio::spawn(link::supervise(me, l.host.clone(), l.status.clone(), None));
         l.task = task.abort_handle();
         true
+    }
+
+    /// After a wake or a network change: each Link that is not connected
+    /// connects at once. A Link in backoff ends its wait; a Link in needs
+    /// login or version mismatch gets one new try, which shows no
+    /// notification when it ends in the same state.
+    fn retry_links_now(&self) {
+        let Some(me) = self.me.upgrade() else { return };
+        self.retry_now.send_replace(());
+        let mut links = self.links.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, l) in links.iter_mut() {
+            let state = l.status.lock().unwrap_or_else(|e| e.into_inner()).state;
+            if !l.task.is_finished()
+                || !matches!(
+                    state,
+                    crate::protocol::LinkState::NeedsLogin
+                        | crate::protocol::LinkState::VersionMismatch
+                )
+            {
+                continue;
+            }
+            tracing::info!("link {name}: one new try from {state:?}");
+            let task = tokio::spawn(link::supervise(
+                me.clone(),
+                l.host.clone(),
+                l.status.clone(),
+                Some(state),
+            ));
+            l.task = task.abort_handle();
+        }
     }
 
     /// Each Link's status, in Host alias order.

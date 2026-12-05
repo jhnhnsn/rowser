@@ -159,3 +159,56 @@ impl Notifier for ScriptedNotifier {
         }
     }
 }
+
+/// A Clock that stands still until a test moves it: `wake` moves the wall
+/// clock only, as a sleep of the machine does.
+#[derive(Debug, Clone)]
+pub struct FakeClock {
+    now: Arc<Mutex<(std::time::SystemTime, std::time::Instant)>>,
+}
+
+impl Default for FakeClock {
+    fn default() -> Self {
+        FakeClock {
+            now: Arc::new(Mutex::new((
+                std::time::SystemTime::now(),
+                std::time::Instant::now(),
+            ))),
+        }
+    }
+}
+
+impl FakeClock {
+    /// The machine slept for `d`: the wall clock moves, the monotonic does not.
+    pub fn wake(&self, d: std::time::Duration) {
+        self.now.lock().unwrap().0 += d;
+    }
+}
+
+impl super::Clock for FakeClock {
+    fn wall(&self) -> std::time::SystemTime {
+        self.now.lock().unwrap().0
+    }
+    fn monotonic(&self) -> std::time::Instant {
+        self.now.lock().unwrap().1
+    }
+}
+
+/// An AddressSource whose addresses a test sets.
+#[derive(Debug, Clone, Default)]
+pub struct FakeAddresses {
+    set: Arc<Mutex<std::collections::BTreeSet<std::net::IpAddr>>>,
+}
+
+impl FakeAddresses {
+    /// The local addresses are now `addresses`.
+    pub fn set(&self, addresses: &[std::net::IpAddr]) {
+        *self.set.lock().unwrap() = addresses.iter().copied().collect();
+    }
+}
+
+impl super::AddressSource for FakeAddresses {
+    fn addresses(&self) -> std::collections::BTreeSet<std::net::IpAddr> {
+        self.set.lock().unwrap().clone()
+    }
+}
