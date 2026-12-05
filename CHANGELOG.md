@@ -71,6 +71,9 @@ plain `ssh`, a detached process, or no SSH session at all.
 
 ### Changed
 
+- `rowser host list` aligns its columns, as `rowser status` does, when the Host aliases or Link
+  states have different lengths.
+  ([#95](https://github.com/jhnhnsn/rowser/issues/95))
 - The ssh login check of `rowser doctor` now uses the Link's own master connection
   (`ControlMaster=no` and the Link's `ControlPath`), so a host that needs a passphrase or a
   hardware key passes while its Link is connected. The output shows the full command.
