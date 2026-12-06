@@ -38,9 +38,10 @@ impl Drop for TmpDir {
     }
 }
 
-/// Held by tests that start child processes: a fork in another test thread
-/// holds a copy of a closed listener until exec. A tokio Mutex, as some
-/// holders keep it across an await.
+/// Held by tests that start child processes, and by `dead_outpost_socket` so
+/// no child is spawned while its listener is open: a child can keep a live
+/// copy of a listener the test closed. A tokio Mutex, as some holders keep it
+/// across an await.
 static SPAWN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The no-Link message for `url`, both lines.
@@ -285,12 +286,10 @@ async fn open_through_the_rowser_socket_env_var_reaches_the_opener() {
     assert_eq!(String::from_utf8(env.stderr).unwrap(), "");
 }
 
-/// A 0700 folder with a dead socket file `outpost.sock`: connecting to it
-/// gives ECONNREFUSED.
-/// A socket file whose listener is closed, so a connect gets `ECONNREFUSED`.
-/// Holds `SPAWN` from bind to close: a fork in another test thread in that
-/// window keeps a live copy of the listener, and a connect then succeeds and
-/// waits out the 2 s handshake timeout instead of being refused.
+/// A 0700 folder with a dead socket file `outpost.sock`: its listener is
+/// closed, so a connect gets `ECONNREFUSED`. Holds `SPAWN` from bind to close:
+/// a child spawned in that window can keep a live copy of the listener, and a
+/// connect then waits out the 2 s handshake timeout instead of being refused.
 async fn dead_outpost_socket(t: &TmpDir) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let _spawn = SPAWN.lock().await;
