@@ -287,8 +287,13 @@ async fn open_through_the_rowser_socket_env_var_reaches_the_opener() {
 
 /// A 0700 folder with a dead socket file `outpost.sock`: connecting to it
 /// gives ECONNREFUSED.
-fn dead_outpost_socket(t: &TmpDir) -> PathBuf {
+/// A socket file whose listener is closed, so a connect gets `ECONNREFUSED`.
+/// Holds `SPAWN` from bind to close: a fork in another test thread in that
+/// window keeps a live copy of the listener, and a connect then succeeds and
+/// waits out the 2 s handshake timeout instead of being refused.
+async fn dead_outpost_socket(t: &TmpDir) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
+    let _spawn = SPAWN.lock().await;
     let dir = t.path("outpost");
     std::fs::create_dir(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -301,7 +306,7 @@ fn dead_outpost_socket(t: &TmpDir) -> PathBuf {
 async fn open_tries_a_refused_outpost_socket_once_more_and_reaches_the_opener() {
     let d = start_daemon().await;
     let t = TmpDir::new();
-    let sock = dead_outpost_socket(&t);
+    let sock = dead_outpost_socket(&t).await;
     let link = d.link();
     let target = sock.clone();
     tokio::spawn(async move {
@@ -317,11 +322,13 @@ async fn open_tries_a_refused_outpost_socket_once_more_and_reaches_the_opener() 
 }
 
 // On the paused clock the only time that passes is the retry wait, so
-// exactly 600 ms means exactly one retry, with no wall-clock bound.
+// exactly 600 ms means exactly one retry, with no wall-clock bound. Both
+// connects are refused at once, so no real I/O waits while the clock is
+// paused and the clock cannot jump to the handshake timeout.
 #[tokio::test(start_paused = true)]
 async fn open_with_a_dead_outpost_socket_gives_no_link_after_one_retry() {
     let t = TmpDir::new();
-    let sock = dead_outpost_socket(&t);
+    let sock = dead_outpost_socket(&t).await;
     let mut env = env(None, Some(sock));
     let url = Url::parse("https://example.com/dead").unwrap();
     let start = tokio::time::Instant::now();
@@ -336,7 +343,7 @@ async fn open_with_a_dead_outpost_socket_gives_no_link_after_one_retry() {
 #[tokio::test(start_paused = true)]
 async fn a_refused_rowser_socket_gets_no_retry() {
     let t = TmpDir::new();
-    let sock = dead_outpost_socket(&t);
+    let sock = dead_outpost_socket(&t).await;
     let mut env = env(Some(sock), None);
     let url = Url::parse("https://example.com/over").unwrap();
     let start = tokio::time::Instant::now();
