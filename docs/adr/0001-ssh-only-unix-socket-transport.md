@@ -16,3 +16,10 @@ user and root.
 
 Still SSH only, but since ADR 0010 the transport is the Link's stdio, not a forwarded Unix
 socket. A direct LAN or Tailscale transport was considered again and rejected for v1.0 (ADR 0009).
+
+## Note (2026-12-06)
+
+The mosh consequence above no longer holds. Since ADR 0009 the Link is the Daemon's own `ssh`
+process and never uses the user's session, so programs in a mosh session (or any other session
+on the host) reach the Outpost socket as usual. A mosh user needs only an `ssh` login to the host
+with no prompt, or `rowser host connect`. The transport is still SSH only (#97).

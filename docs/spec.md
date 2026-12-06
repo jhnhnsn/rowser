@@ -123,7 +123,7 @@ is invoked through a symlink named `xdg-open`, `sensible-browser` or `www-browse
   `rowser remote install <host>` or an update of the local rowser. So two Local machines with
   different major versions never install over each other.
 - Notifications about Links: only needs login, version mismatch and updated. A drop or a
-  reconnect shows none.
+  reconnect shows none. A new try that ends in the same state shows no second notification.
 - *v1.0 Links*: the Wrapper is removed. For one release `rowser ssh …` prints
   `rowser ssh is removed: run "rowser host add <host>" once, then use plain ssh` and exits 2;
   the release after removes it. The `ssh_config` `RemoteForward` setup is no longer supported.
@@ -386,7 +386,7 @@ release build skip the `SHA256SUMS` check or change what it reports.
 
 ## Out of scope for v1.0
 
-mosh, Windows (local), macOS as a Remote host, clipboard, file transfer, a menu bar or tray app
+Windows (local), macOS as a Remote host, clipboard, file transfer, a menu bar or tray app
 (#35), a browser chooser window, Safari and Arc profiles, a system-wide install on the Remote
 host, transports other than SSH (for example a direct LAN or Tailscale connection; it would need
 its own ADR).

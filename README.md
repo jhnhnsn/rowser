@@ -600,7 +600,7 @@ reason, the daemon keeps its old Routes, and the command exits 1.
 
 ## Out of scope for v1.0
 
-mosh, Windows (local), replacing `open` on macOS remotes, clipboard, file transfer, a menu bar or
+Windows (local), macOS as a Remote host, clipboard, file transfer, a menu bar or
 tray app ([#35](https://github.com/jhnhnsn/rowser/issues/35)), a browser chooser window, Safari
 and Arc Profiles, a system-wide install on the remote host.
 
