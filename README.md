@@ -180,11 +180,13 @@ This installs rowser on the host when it is missing or has another version, save
 the config file, and the daemon keeps a Link to it (see `rowser host`). Use
 `--no-default-browser` for a host with its own desktop.
 
-To only install or update the binary on a host, for example after a `version mismatch`, run:
+To install or update rowser on a host without saving it, for example after a `version mismatch`, run:
 
 ```sh
 rowser remote install myhost
 ```
+
+Add `--no-default-browser` for a host that you added with it.
 
 This alone saves no host and gives no Link. It detects the remote architecture
 (`ssh myhost uname -sm`), downloads the matching release binary, checks it against the
@@ -605,9 +607,8 @@ reason, the daemon keeps its old Routes, and the command exits 1.
   your local machine, the URL still opens, but the callback cannot be forwarded; rowser shows a
   warning.
 - `--open-command` splits on spaces and has no quoting.
-- macOS as a remote host works only through `BROWSER=rowser`; rowser does not replace `open`.
-  `rowser remote install` refuses a macOS host: copy the `aarch64-apple-darwin` or
-  `x86_64-apple-darwin` binary to it by hand, then set `BROWSER=rowser`.
+- macOS as a remote host is not supported: a Saved host must be a Linux host, and
+  `rowser remote install` refuses a macOS host.
 
 ## Out of scope for v1.0
 
