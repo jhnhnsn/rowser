@@ -13,6 +13,13 @@ All notable changes to rowser are listed here. The format follows
   README's Install section says the same.
   ([#99](https://github.com/jhnhnsn/rowser/issues/99))
 
+### Fixed
+
+- `cargo test` no longer fails at random on macOS in
+  `open_with_a_dead_outpost_socket_gives_no_link_after_one_retry`: the test now starts no child
+  process while it makes its dead Outpost socket.
+  ([#98](https://github.com/jhnhnsn/rowser/issues/98))
+
 ## [1.0.0-rc.3] - 2026-12-05
 
 The third release candidate for v1.0.0, and the first with Links. Links replace the Wrapper: the
