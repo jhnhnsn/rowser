@@ -33,7 +33,7 @@ changes to `sshd_config`, and give the local machine some control over what gets
 | URL travels inside the SSH session (no extra open port, no third party) | ✅ Unix socket forward | ✅ Unix socket forward | ❌ TCP port, no auth or encryption | ⚠️ TCP port via `ssh -R` | ❌ ntfy relay | ❌ SSHes back into the local machine |
 | OAuth `localhost` callbacks reach the remote host | ✅ | ❌ | ❌ rewrites the URL host only | ❌ | ✅ via `ssh -W` | ❌ rewrites the URL host only |
 | Local machine: macOS and Linux | ✅ | ✅ | ⚠️ documented for Windows | ❓ not stated | ⚠️ macOS (Linux unofficial) | ✅ |
-| Drop-in `xdg-open` / `$BROWSER` on the remote host | ✅ both, installed by `rowser remote install` | ✅ shell shims (need `nc`) | ✅ symlink | ⚠️ `$BROWSER` only | ✅ `nssh infect` | ⚠️ `$BROWSER` only |
+| Drop-in `xdg-open` / `$BROWSER` on the remote host | ✅ both, installed by `rowser host add` | ✅ shell shims (need `nc`) | ✅ symlink | ⚠️ `$BROWSER` only | ✅ `nssh infect` | ⚠️ `$BROWSER` only |
 | Many concurrent SSH sessions, no root `sshd_config` change | ✅ one Link per Saved host | ❌ needs `StreamLocalBindUnlink` in `sshd_config` | ⚠️ one fixed port | ⚠️ one fixed port | ✅ | ⚠️ one fixed reverse port |
 | Local control: trusted host name, scheme allowlist, rate limit, per-host confirmation | ✅ | ❌ | ❌ | ⚠️ http/https only | ⚠️ http(s) only; topic secrecy is the only auth | ❌ |
 | Pick the local browser and Profile per remote host or URL | ✅ Routes | ❓ | ❓ | ❓ | ❓ | ❓ |
@@ -170,17 +170,28 @@ the directory from either one into the service.
 
 ## Remote setup
 
-From your local machine, install rowser on a remote host:
+From your local machine, add the remote host as a Saved host:
+
+```sh
+rowser host add myhost
+```
+
+This installs rowser on the host when it is missing or has another version, saves the host in
+the config file, and the daemon keeps a Link to it (see `rowser host`). Use
+`--no-default-browser` for a host with its own desktop.
+
+To only install or update the binary on a host, for example after a `version mismatch`, run:
 
 ```sh
 rowser remote install myhost
 ```
 
-This detects the remote architecture (`ssh myhost uname -sm`), downloads the matching release
-binary, checks it against the release's `SHA256SUMS` (and refuses to install on a mismatch or
-a missing entry), copies it to `~/.local/bin/rowser` on the host, and creates the `xdg-open`,
-`sensible-browser` and `www-browser` symlinks next to it. Use `--local-build <path>` to copy a
-binary you built instead of the download (no checksum check).
+This alone saves no host and gives no Link. It detects the remote architecture
+(`ssh myhost uname -sm`), downloads the matching release binary, checks it against the
+release's `SHA256SUMS` (and refuses to install on a mismatch or a missing entry), copies it to
+`~/.local/bin/rowser` on the host, and creates the `xdg-open`, `sensible-browser` and
+`www-browser` symlinks next to it. Use `--local-build <path>` to copy a binary you built
+instead of the download (no checksum check). `rowser host add` runs this install for you.
 
 ### Default browser on the remote host
 
