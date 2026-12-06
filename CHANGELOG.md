@@ -6,6 +6,13 @@ All notable changes to rowser are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The installer's "Next steps" now names `rowser host add <host>` for a Remote host, which
+  installs rowser there and keeps a Link to it, in place of `rowser remote install <host>`. The
+  README's Install section says the same.
+  ([#99](https://github.com/jhnhnsn/rowser/issues/99))
+
 ## [1.0.0-rc.3] - 2026-12-05
 
 The third release candidate for v1.0.0, and the first with Links. Links replace the Wrapper: the
