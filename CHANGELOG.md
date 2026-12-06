@@ -8,6 +8,11 @@ All notable changes to rowser are listed here. The format follows
 
 ### Changed
 
+- The README's Remote setup section now starts with `rowser host add <host>`, which installs
+  rowser on the host and keeps a Link to it. `rowser remote install <host>` stays as the way to
+  install or update rowser without saving the host; add `--no-default-browser` for a host you
+  added with it. The README's Known limits now says that macOS as a Remote host is not supported.
+  ([#100](https://github.com/jhnhnsn/rowser/issues/100))
 - The installer's "Next steps" now names `rowser host add <host>` for a Remote host, which
   installs rowser there and keeps a Link to it, in place of `rowser remote install <host>`. The
   README's Install section says the same.
