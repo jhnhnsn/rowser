@@ -103,7 +103,7 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/jhnhnsn/rowser/releases
 The script checks the download against the Release's `SHA256SUMS` and installs only the
 `rowser` binary to `~/.local/bin` (set `ROWSER_INSTALL_DIR` to pick another folder). It uses
 no `sudo` and writes nothing outside your home directory. Then run `rowser daemon install` on
-the local machine, or `rowser remote install <host>` for a remote host.
+the local machine, or `rowser host add <host>` for a remote host.
 
 Or download a binary from
 [GitHub Releases](https://github.com/jhnhnsn/rowser/releases) (`x86_64-unknown-linux-musl`,

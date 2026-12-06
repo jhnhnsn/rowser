@@ -126,7 +126,10 @@ fn installs_the_binary_and_prints_next_steps() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("Installed rowser 9.9.9"), "{stdout}");
     assert!(stdout.contains("rowser daemon install"), "{stdout}");
-    assert!(stdout.contains("rowser remote install <host>"), "{stdout}");
+    assert!(
+        stdout.contains("For a Remote host:    rowser host add <host>\n"),
+        "{stdout}"
+    );
     assert!(stdout.contains("is not on your PATH"), "{stdout}");
     assert_eq!(entries(bin.parent().unwrap()), ["rowser"]);
     std::fs::remove_dir_all(dir).unwrap();

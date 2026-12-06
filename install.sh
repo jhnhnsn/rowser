@@ -98,4 +98,4 @@ esac
 echo
 echo "Next steps:"
 echo "  On the Local machine: rowser daemon install"
-echo "  For a Remote host:    rowser remote install <host>"
+echo "  For a Remote host:    rowser host add <host>"
