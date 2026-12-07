@@ -295,14 +295,15 @@ fn notify_desktop(notice: &Notice) -> Result<(), String> {
 }
 
 /// The actions of the Linux confirmation, in order. A click on the
-/// notification sends "default", and a server with no "default" runs the
-/// first action, so both deny. Only "open" approves.
+/// notification sends "default", or, on a server that drops "default", the
+/// first action left, "deny", so both deny. Only "open" approves.
 #[cfg(any(not(target_os = "macos"), test))]
 fn linux_confirm_actions() -> [(&'static str, &'static str); 3] {
     [("default", "Deny"), ("deny", "Deny"), ("open", "Open")]
 }
 
-/// Linux: a notification with an "Open" action.
+/// Linux: a notification with the actions of `linux_confirm_actions`. Only
+/// "Open" approves; a click on the notification denies.
 #[cfg(not(target_os = "macos"))]
 fn confirm_desktop(notice: &Notice, dismiss: &Dismiss) -> Result<bool, String> {
     let mut notification = notify_rust::Notification::new();
@@ -333,8 +334,8 @@ fn confirm_desktop(notice: &Notice, dismiss: &Dismiss) -> Result<bool, String> {
         }
     });
     // Only the "Open" button approves. A click on the notification (the
-    // "default" action, or the first action, "deny", on a server that has no
-    // "default"), a close, a timeout or "Deny" all deny.
+    // "default" action, or, on a server that drops "default", the first
+    // action left, "deny"), a close, a timeout or "Deny" all deny.
     let mut approved = false;
     handle.wait_for_action(|action| approved = action == "open");
     Ok(approved && !dismiss.is_dismissed())
