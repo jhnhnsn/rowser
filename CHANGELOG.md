@@ -6,6 +6,14 @@ All notable changes to rowser are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-08
+
+The first stable release. It is v1.0.0-rc.3 with a fix for Linux confirmation notifications (a
+click on the notification no longer approves the URL), a corrected installer message, a README
+that starts Remote setup with `rowser host add`, and a test fix. To move from rc.3, install v1.0.0
+over it: with `auto_update = true` (the default), the Daemon updates rowser on each Saved host
+when its Link connects. To move from rc.1 or rc.2, follow the steps under rc.3's Changed.
+
 ### Changed
 
 - The README's Remote setup section now starts with `rowser host add <host>`, which installs
