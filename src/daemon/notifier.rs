@@ -294,14 +294,25 @@ fn notify_desktop(notice: &Notice) -> Result<(), String> {
     }
 }
 
+/// The actions of the Linux confirmation, in order. A click on the
+/// notification sends "default", and a server with no "default" runs the
+/// first action, so both deny. Only "open" approves.
+#[cfg(any(not(target_os = "macos"), test))]
+fn linux_confirm_actions() -> [(&'static str, &'static str); 3] {
+    [("default", "Deny"), ("deny", "Deny"), ("open", "Open")]
+}
+
 /// Linux: a notification with an "Open" action.
 #[cfg(not(target_os = "macos"))]
 fn confirm_desktop(notice: &Notice, dismiss: &Dismiss) -> Result<bool, String> {
-    let handle = notify_rust::Notification::new()
+    let mut notification = notify_rust::Notification::new();
+    notification
         .summary(&format!("rowser: {}", notice.question().to_lowercase()))
-        .body(&notice.body())
-        .action("open", "Open")
-        .action("deny", "Deny")
+        .body(&notice.body());
+    for (id, label) in linux_confirm_actions() {
+        notification.action(id, label);
+    }
+    let handle = notification
         .timeout(notify_rust::Timeout::Milliseconds(
             (CONFIRM_SECS * 1000) as u32,
         ))
@@ -321,8 +332,9 @@ fn confirm_desktop(notice: &Notice, dismiss: &Dismiss) -> Result<bool, String> {
             Err(e) => tracing::warn!("could not close the confirmation: {e}"),
         }
     });
-    // Only the "Open" button approves. A click on the notification body (the
-    // "default" action on many servers), a close or "Deny" all deny.
+    // Only the "Open" button approves. A click on the notification (the
+    // "default" action, or the first action, "deny", on a server that has no
+    // "default"), a close, a timeout or "Deny" all deny.
     let mut approved = false;
     handle.wait_for_action(|action| approved = action == "open");
     Ok(approved && !dismiss.is_dismissed())
@@ -379,6 +391,16 @@ fn confirm_desktop(notice: &Notice, dismiss: &Dismiss) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_confirmation_click_and_first_action_deny() {
+        let ids: Vec<&str> = linux_confirm_actions().iter().map(|(id, _)| *id).collect();
+        assert!(ids.contains(&"default"), "no default action: {ids:?}");
+        assert_eq!(ids.first(), Some(&"default"));
+        let deny = ids.iter().position(|a| *a == "deny").unwrap();
+        let open = ids.iter().position(|a| *a == "open").unwrap();
+        assert!(deny < open, "deny must come before open: {ids:?}");
+    }
 
     #[test]
     fn macos_notification_text_is_plain_and_passed_as_arguments() {
