@@ -23,7 +23,8 @@ All notable changes to rowser are listed here. The format follows
 - On Linux, a click on the title or the body of a confirmation notification (from
   `--confirm-hosts` or a Route with `ask`) no longer opens the URL. Only the "Open" button
   approves; a click on the notification denies, also on servers such as DankMaterialShell that
-  run the first action on a click.
+  run the first action on a click. DankMaterialShell shows the click action as a third button,
+  "Dismiss", which also denies.
   ([#101](https://github.com/jhnhnsn/rowser/issues/101))
 - `cargo test` no longer fails at random on macOS in
   `open_with_a_dead_outpost_socket_gives_no_link_after_one_retry`: the test now starts no child

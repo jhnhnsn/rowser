@@ -296,10 +296,12 @@ fn notify_desktop(notice: &Notice) -> Result<(), String> {
 
 /// The actions of the Linux confirmation, in order. A click on the
 /// notification sends "default", or, on a server that drops "default", the
-/// first action left, "deny", so both deny. Only "open" approves.
+/// first action left, "deny", so both deny. Only "open" approves. Some
+/// servers (DankMaterialShell) draw "default" as a button too, so its label
+/// differs from the others: no two buttons read the same.
 #[cfg(any(not(target_os = "macos"), test))]
 fn linux_confirm_actions() -> [(&'static str, &'static str); 3] {
-    [("default", "Deny"), ("deny", "Deny"), ("open", "Open")]
+    [("default", "Dismiss"), ("deny", "Deny"), ("open", "Open")]
 }
 
 /// Linux: a notification with the actions of `linux_confirm_actions`. Only
@@ -401,6 +403,15 @@ mod tests {
         let deny = ids.iter().position(|a| *a == "deny").unwrap();
         let open = ids.iter().position(|a| *a == "open").unwrap();
         assert!(deny < open, "deny must come before open: {ids:?}");
+    }
+
+    #[test]
+    fn linux_confirmation_buttons_have_distinct_labels() {
+        let labels: Vec<&str> = linux_confirm_actions().iter().map(|(_, l)| *l).collect();
+        let mut unique = labels.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), labels.len(), "a label repeats: {labels:?}");
     }
 
     #[test]
