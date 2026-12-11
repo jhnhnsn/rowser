@@ -16,7 +16,7 @@ open (detached herdr agents, tmux jobs, cron).
 released. v1.0 (#38), "CLI-complete", adds a config file, Routes (browser and profile
 selection), a control socket with terminal commands, rowser as the default browser on headless
 hosts, and (*v1.0 Links*) replaces the Wrapper with Links that the Daemon keeps to Saved hosts.
-v1.0.0 is held until the Links work ships (v1.0.0-rc.1 and rc.2 still have the Wrapper).
+v1.0.0 shipped with Links (v1.0.0-rc.1 and rc.2 still had the Wrapper).
 Everything stays usable from the command line alone; a menu bar app (#35) comes after v1.0 and
 uses the control socket.
 
