@@ -23,6 +23,10 @@ pub(super) struct Forwards {
     active: Mutex<HashMap<String, Active>>,
     /// Ends a running forward (`close`).
     stops: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    /// One lock per Saved host, held from the port lookup until a new
+    /// forward is in `active`: a repeat request waits for it instead of
+    /// finding its port busy.
+    host_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// What `rowser status` shows of a running forward.
@@ -32,6 +36,8 @@ struct Active {
     started: tokio::time::Instant,
     /// Restarts the forward's timeout with the given length.
     restart: mpsc::UnboundedSender<Duration>,
+    /// True when a later request reused this forward.
+    reused: bool,
 }
 
 /// What `Forwards::create` did.
@@ -66,6 +72,14 @@ impl Forwards {
         timeout: Duration,
         on_end: impl FnOnce(&str, Duration) + Send + 'static,
     ) -> Created {
+        let host_lock = self
+            .host_locks
+            .lock()
+            .unwrap()
+            .entry(host.to_string())
+            .or_default()
+            .clone();
+        let _host_guard = host_lock.lock().await;
         let mut warnings = vec![];
         let mut listeners = vec![];
         let mut reused_id = None;
@@ -103,20 +117,20 @@ impl Forwards {
         }
         reused.sort_unstable();
         reused.dedup();
-        let none = |warnings| Created {
+        let not_started = |warnings| Created {
             forward_id: reused_id.clone(),
             started: false,
             ports: reused.clone(),
             warnings,
         };
         let Some(link) = link.filter(|_| !listeners.is_empty()) else {
-            return none(warnings);
+            return not_started(warnings);
         };
         let id = match random_bytes::<16>() {
             Ok(bytes) => bytes.iter().map(|b| format!("{b:02x}")).collect::<String>(),
             Err(e) => {
                 warnings.push(format!("could not make a forward id: {e}"));
-                return none(warnings);
+                return not_started(warnings);
             }
         };
         let mut bound: Vec<u16> = listeners.iter().map(|(port, _)| *port).collect();
@@ -143,7 +157,7 @@ impl Forwards {
                 warnings.push(format!(
                     "the Outpost cannot watch the callback ports ({e}); port {list} is not forwarded"
                 ));
-                return none(warnings);
+                return not_started(warnings);
             }
         };
         let mut ports = bound.clone();
@@ -158,6 +172,7 @@ impl Forwards {
                 host: host.to_string(),
                 started: tokio::time::Instant::now(),
                 restart,
+                reused: false,
             },
         );
         let (stop_tx, stop) = oneshot::channel();
@@ -183,13 +198,14 @@ impl Forwards {
     /// When a running forward of `host` holds `port`, restarts its timeout
     /// with `timeout` and returns its id.
     fn restart_held(&self, port: u16, host: &str, timeout: Duration) -> Option<String> {
-        let active = self.active.lock().unwrap();
+        let mut active = self.active.lock().unwrap();
         let (id, a) = active
-            .iter()
+            .iter_mut()
             .find(|(_, a)| a.host == host && a.ports.contains(&port))?;
         // A forward that just ended drops the message; its id is still
         // valid for the Activity entry.
         let _ = a.restart.send(timeout);
+        a.reused = true;
         Some(id.clone())
     }
 
@@ -207,6 +223,20 @@ impl Forwards {
                 })
             })
             .collect()
+    }
+
+    /// Ends a forward that its own request no longer needs, unless another
+    /// request reused it.
+    pub fn release(&self, forward_id: &str) {
+        let reused = self
+            .active
+            .lock()
+            .unwrap()
+            .get(forward_id)
+            .is_some_and(|a| a.reused);
+        if !reused {
+            self.close(forward_id);
+        }
     }
 
     /// Ends a forward and frees its ports.
@@ -316,6 +346,9 @@ fn random_bytes<const N: usize>() -> io::Result<[u8; N]> {
     Ok(bytes)
 }
 
+// The repeat request through the Daemon is in tests/callback.rs. These cases
+// need what the Daemon tests cannot give: two Saved hosts on one Link,
+// paused time, and an Outpost that holds the watch stream.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,11 +359,21 @@ mod tests {
     /// A fake Link: the Outpost side accepts every stream and keeps it open,
     /// so a watch stream never ends by itself.
     fn fake_link() -> mux::Opener {
+        fake_link_after(None)
+    }
+
+    /// `fake_link`, but the Outpost side answers no stream until `gate`
+    /// fires.
+    fn fake_link_after(gate: Option<oneshot::Receiver<()>>) -> mux::Opener {
         let (a, b) = tokio::io::duplex(64 * 1024);
-        let (daemon, _din, _t1) = mux::start(a, mux::Side::Daemon);
-        let (_outpost, mut oin, _t2) = mux::start(b, mux::Side::Outpost);
+        let (daemon, _, _) = mux::start(a, mux::Side::Daemon);
+        let (outpost, mut oin, _) = mux::start(b, mux::Side::Outpost);
         tokio::spawn(async move {
-            let _outpost = _outpost;
+            // The Outpost side's opener keeps the session open.
+            let _keep = outpost;
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
             let mut held = vec![];
             while let Some(s) = oin.recv().await {
                 if let Ok((conn, _)) = Conn::accept(s).await {
@@ -363,22 +406,6 @@ mod tests {
     const LONG: Duration = Duration::from_secs(600);
 
     #[tokio::test]
-    async fn a_second_create_for_one_port_and_one_host_does_not_warn() {
-        let f = Arc::new(Forwards::default());
-        let link = fake_link();
-        let port = free_port();
-        let first = create(&f, port, "g14", &link, LONG).await;
-        assert!(first.warnings.is_empty(), "{:?}", first.warnings);
-        let second = create(&f, port, "g14", &link, LONG).await;
-        assert!(second.warnings.is_empty(), "{:?}", second.warnings);
-        assert_eq!(second.ports, [port]);
-        assert_eq!(second.forward_id, first.forward_id);
-        assert!(!second.started);
-        let listed: Vec<u16> = f.list().iter().map(|i| i.port).collect();
-        assert_eq!(listed, [port]);
-    }
-
-    #[tokio::test]
     async fn a_second_create_for_one_port_and_another_host_warns_busy() {
         let f = Arc::new(Forwards::default());
         let link = fake_link();
@@ -392,6 +419,62 @@ mod tests {
             )]
         );
         assert!(second.forward_id.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_second_create_while_the_first_waits_for_the_watch_stream_does_not_warn() {
+        let f = Arc::new(Forwards::default());
+        let (open_gate, gate) = oneshot::channel();
+        let link = fake_link_after(Some(gate));
+        let port = free_port();
+        let first = tokio::spawn({
+            let (f, link) = (f.clone(), link.clone());
+            async move { create(&f, port, "g14", &link, LONG).await }
+        });
+        // The first create bound the port and waits for the Outpost.
+        while std::net::TcpListener::bind(SocketAddr::new(V6, port)).is_ok() {
+            tokio::task::yield_now().await;
+        }
+        let second = tokio::spawn({
+            let (f, link) = (f.clone(), link.clone());
+            async move { create(&f, port, "g14", &link, LONG).await }
+        });
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        let _ = open_gate.send(());
+        let (first, second) = (first.await.unwrap(), second.await.unwrap());
+        assert!(second.warnings.is_empty(), "{:?}", second.warnings);
+        assert_eq!(second.forward_id, first.forward_id);
+        assert_eq!(second.ports, [port]);
+    }
+
+    #[tokio::test]
+    async fn release_keeps_a_forward_that_another_request_uses() {
+        let f = Arc::new(Forwards::default());
+        let link = fake_link();
+        let port = free_port();
+        let first = create(&f, port, "g14", &link, LONG).await;
+        create(&f, port, "g14", &link, LONG).await;
+        f.release(first.forward_id.as_deref().unwrap());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(f.list().len(), 1, "the shared forward closed");
+    }
+
+    #[tokio::test]
+    async fn release_closes_a_forward_that_no_other_request_uses() {
+        let f = Arc::new(Forwards::default());
+        let link = fake_link();
+        let port = free_port();
+        let first = create(&f, port, "g14", &link, LONG).await;
+        f.release(first.forward_id.as_deref().unwrap());
+        for _ in 0..100 {
+            if f.list().is_empty() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the forward did not close");
     }
 
     #[tokio::test(start_paused = true)]

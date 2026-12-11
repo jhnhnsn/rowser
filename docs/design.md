@@ -135,7 +135,14 @@ bind addresses.
 Everything else is hidden behind `serve`: the Links, scheme allowlist, rate
 limit, confirmation, `Ping`, Callback forward lifecycle (bind local port, busy-port warning,
 a `Watch` stream on the Link, a `Dial` stream for each browser connection, splice, 10-minute
-timeout). A forward ends when the `Watch` stream closes (the remote port stopped listening or
+timeout). A port that a running forward of the same Saved host holds is not bound again: the
+request reuses that forward, its timeout restarts (a restart channel into the forward's task),
+and the port counts as forwarded, with no warning. A port that another Saved host's forward
+holds is busy. A per-host lock covers the lookup, the bind and the `Watch` stream open, so a
+repeat request waits for a forward that is still starting. `Forwards::create` returns
+`Created { forward_id, started, ports, warnings }`: `started` is false when `forward_id` names a
+reused forward. A failed Open releases only a forward it started, and only when no later
+request reused it. A forward ends when the `Watch` stream closes (the remote port stopped listening or
 the Link dropped), when a dial fails, or at the timeout. A request on a test Link (no yamux
 session) gets no forward, only the warning `callback forwards need a Link to a Saved host; port
 <p> is not forwarded`. The hidden daemon flag `--forward-timeout <secs>` is a

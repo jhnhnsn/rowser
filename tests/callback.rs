@@ -518,6 +518,30 @@ async fn rowser_forward_on_a_busy_local_port_exits_1_with_the_warning() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_repeat_open_on_the_same_callback_port_reuses_the_forward_without_a_warning() {
+    let w = World::start(DaemonConfig::default(), Answer::Approve).await;
+    let port = free_port();
+    let _remote = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let mut first = w.shim();
+    assert_eq!(
+        run_open(&auth_url(port), &mut first).await,
+        ExitCode::SUCCESS
+    );
+    let mut again = w.shim();
+    assert_eq!(
+        run_open(&auth_url(port), &mut again).await,
+        ExitCode::SUCCESS
+    );
+    assert!(!text(&again).contains("warning"), "{}", text(&again));
+    let mut forward = w.shim();
+    assert_eq!(run_forward(port, &mut forward).await, ExitCode::SUCCESS);
+    assert!(!text(&forward).contains("warning"), "{}", text(&forward));
+    let f = status_forwards(&w).await;
+    assert_eq!(f.as_array().unwrap().len(), 1, "{f}");
+    assert_eq!(f[0]["port"], port);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn rowser_forward_waits_for_approval_on_a_confirm_host() {
     let config = || DaemonConfig {
         confirm_hosts: vec!["g14".into()],
