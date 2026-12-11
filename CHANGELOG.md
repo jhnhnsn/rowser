@@ -6,6 +6,15 @@ All notable changes to rowser are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A repeat `rowser open` or `rowser forward` from the same Saved host no longer warns that the
+  callback port is busy when rowser's own forward from the earlier request holds it. The port
+  counts as forwarded, with no warning in the terminal or the notification, and the forward's
+  10-minute timeout starts again from the new request. A port that another Saved host's forward
+  or another program holds still gives the busy warning.
+  ([#102](https://github.com/jhnhnsn/rowser/issues/102))
+
 ## [1.0.0] - 2026-12-08
 
 The first stable release. It is v1.0.0-rc.3 with a fix for Linux confirmation notifications (a
