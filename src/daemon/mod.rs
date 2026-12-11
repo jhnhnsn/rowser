@@ -667,8 +667,9 @@ impl Inner {
                 entry.warnings.extend(created.warnings.iter().cloned());
                 self.record(entry, vec![]);
                 // The URL did not open, so no callback comes: free the
-                // ports now, not after the forward timeout.
-                if let Some(id) = &created.forward_id {
+                // ports now, not after the forward timeout. A forward that
+                // an earlier request started stays for that request.
+                if let Some(id) = created.forward_id.as_ref().filter(|_| created.started) {
                     self.forwards.close(id);
                 }
                 open_error(format!("could not open the URL: {e}"))

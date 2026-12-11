@@ -54,12 +54,14 @@ impl Activity {
 
     /// Records how long the Callback forward `forward_id` stayed open.
     pub fn forward_closed(&self, forward_id: &str, open: Duration) {
+        // A repeat request on the same ports shares the forward: each of
+        // its entries closes.
         let mut ring = self.lock();
         let found = ring
             .entries
             .iter_mut()
-            .find(|(id, _)| id.as_deref() == Some(forward_id));
-        if let Some((_, entry)) = found {
+            .filter(|(id, _)| id.as_deref() == Some(forward_id));
+        for (_, entry) in found {
             entry.open_secs = Some(open.as_secs());
             let _ = self.tx.send(entry.clone());
         }
