@@ -179,7 +179,8 @@ is invoked through a symlink named `xdg-open`, `sensible-browser` or `www-browse
 - For each connection to the local port, the Daemon opens a new stream on the Link; the Outpost
   dials the remote loopback port and relays bytes.
 - A forward closes when the remote callback port stops listening (checked every 2 seconds, with
-  `/proc` as ADR 0005 says), when a dial to it fails, when its Link drops, or after 10 minutes.
+  `/proc` as ADR 0005 says), when a dial to it fails, when its Link drops, or 10 minutes after
+  the last request that uses it.
 - If the local port is busy, the daemon still opens the URL, shows a warning notification, and
   the shim prints the warning to stderr.
 
