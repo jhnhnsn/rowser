@@ -60,7 +60,7 @@ against the other projects. Corrections are welcome.
 - **v1.0 Links: released as v1.0.0.** The Daemon keeps a Link to each Saved host
   (`rowser host add`), so plain `ssh`, detached programs and background agents open URLs too;
   `rowser ssh` is removed.
-- **Release binaries:** v1.0.0 is on
+- **Release binaries:** v1.0.1 is on
   [GitHub Releases](https://github.com/jhnhnsn/rowser/releases). `rowser remote install`
   downloads the release that matches the local `rowser` version; `--local-build` installs your
   own build instead.

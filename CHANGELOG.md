@@ -6,6 +6,11 @@ All notable changes to rowser are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-24
+
+A fix for repeat logins that use the same callback port. The fix is in the Daemon: install v1.0.1
+on the Local machine and run `rowser daemon install` again. Saved hosts can stay on v1.0.0.
+
 ### Fixed
 
 - A repeat `rowser open` or `rowser forward` from the same Saved host no longer warns that the
